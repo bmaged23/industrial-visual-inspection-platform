@@ -236,6 +236,32 @@ def stage_gpu_anom():
         train(model, archive, check=False)
 
 
+def stage_eval():
+    """CPU. Gather runs from the attached training kernels, evaluate on validation, and print
+    every report so it can be read from the kernel log."""
+    environment()
+    attach_data()
+    for d in sorted(glob.glob("/kaggle/input/**/vi/runs/*/seed*", recursive=True)):
+        dest = REPO / "runs" / Path(d).parent.name / Path(d).name
+        if not dest.exists():
+            shutil.copytree(d, dest, ignore=shutil.ignore_patterns("*.pt", "*.ckpt", "yolo_data"))
+            log(f"run {d}")
+    thr = REPO / "configs/thresholds.yaml"
+    for t in sorted(glob.glob("/kaggle/input/**/vi/configs/thresholds.yaml", recursive=True)):
+        log(f"thresholds from {t}")
+    for d in sorted((REPO / "runs").glob("*/seed*")):
+        calibrate(d.parent.name)
+    py("evaluate", "--seed", SEED)
+    files = sorted((REPO / "reports/metrics").glob("*")) + [thr]
+    files += sorted((REPO / "runs").glob("*/seed*/summary.json"))
+    files += sorted((REPO / "runs").glob("*/seed*/train/results.csv"))
+    for f in files:
+        if f.exists() and f.stat().st_size < 2_000_000:
+            print(f"=====BEGIN {f.relative_to(REPO)}=====")
+            print(f.read_text())
+            print(f"=====END {f.relative_to(REPO)}=====", flush=True)
+
+
 def main():
     stage = sys.argv[1]
     t0 = time.time()
