@@ -65,11 +65,12 @@ def corruption_list(spec: str) -> list[Corruption]:
     return out
 
 
-def merge_thresholds(path: Path, model: str, values: dict, evidence: str) -> None:
+def merge_thresholds(path: Path, model: str, values: dict, evidence: str | None) -> None:
     doc = (yaml.safe_load(path.read_text()) if path.exists() else {}) or {}
     entry = (doc.setdefault("models", {}) or {}).get(model, {}) or {}
     entry.update(values)
-    entry["pixel_evidence"] = evidence
+    if evidence:
+        entry["pixel_evidence"] = evidence
     doc["models"][model] = entry
     path.write_text(yaml.safe_dump(doc, sort_keys=False))
 
@@ -285,6 +286,12 @@ def main(argv=None):
     ap.add_argument("--max-sequences", type=int, help="debug: only the first N sequences")
     ap.add_argument("--max-frames", type=int, help="debug: only the first N frames per sequence")
     ap.add_argument("--split", default="val", choices=["val", "test"])
+    ap.add_argument(
+        "--only",
+        help="comma list of conditions to run (clean, name:level); each is saved to "
+        "<run>/conditions/ so separate jobs can run in parallel, then --assemble",
+    )
+    ap.add_argument("--assemble", action="store_true", help="build robustness csv from jobs")
     ap.add_argument("--io-workers", type=int, default=4, help="threads reading/corrupting frames")
     ap.add_argument("--one-pass-per-condition", action="store_true", help="old path (slower)")
     ap.add_argument("--device", default="cpu")
@@ -298,6 +305,9 @@ def main(argv=None):
     if test and a.calibrate_pixel:
         raise SystemExit("--calibrate-pixel is validation-only; test reads frozen thresholds")
     prefix = "test_" if test else ""
+    if a.assemble:
+        assemble(run, prefix, a.gates)
+        return
     man = pd.read_parquet(a.manifest)
     val = man[man["split"] == "val"]
     ev = man[man["split"] == a.split]
@@ -334,13 +344,17 @@ def main(argv=None):
     if has_map and pred.thr.pixel is None:
         print("WARNING: no pixel threshold, so no boxes or events for this pixel model")
     map_range = None
-    if has_map:  # AUPRO bins over the score range seen on a sample of validation frames
+    if has_map and t.get("aupro_range"):  # frozen by the validation job
+        map_range = tuple(float(v) for v in t["aupro_range"])
+    elif has_map:  # AUPRO bins over the score range seen on a sample of validation frames
         smp = val.sample(min(64, len(val)), random_state=a.seed)
         vals = np.concatenate(
             [pred.predict(store.sample(r)[0]).pixel_map.ravel()[::97] for _, r in smp.iterrows()]
         )
         lo, hi = np.quantile(vals, [0.0, 0.99999])
         map_range = (float(lo), float(hi) if hi > lo else float(lo) + 1e-6)
+        if not test and not a.max_sequences and not a.max_frames:
+            merge_thresholds(thr_path, a.model, {"aupro_range": list(map_range)}, None)
     gt = candidate_gt_events(ev)
     for e in gt:
         e["frame_boxes"] = gt_frame_boxes(ev, store, e)
@@ -348,6 +362,11 @@ def main(argv=None):
 
     rows = []
     conds = [None] + corruption_list(a.corruptions)
+    if a.only:
+        want = [w.strip() for w in a.only.split(",")]
+        name = lambda c: "clean" if c is None else f"{c.name}:{c.level}"  # noqa: E731
+        conds = [c for c in conds if name(c) in want]
+        conds += [Corruption(*w.split(":")) for w in want if w not in map(name, conds)]
     t_all = time.time()
     if a.one_pass_per_condition:
         results = None
@@ -372,6 +391,11 @@ def main(argv=None):
             "wall_s": round(time.time() - t0, 1),
         }
         rows.append(rec)
+        if a.only:
+            out = run / "conditions"
+            out.mkdir(exist_ok=True)
+            fname = f"{prefix}{rec['condition'].replace(':', '_')}.json"
+            (out / fname).write_text(json.dumps(rec, indent=2, default=str))
         print(json.dumps(rec, default=str), flush=True)
         if c is None:
             keep = (
@@ -409,16 +433,38 @@ def main(argv=None):
                     **sequence_bootstrap(scores, labels, seqs, seed=a.seed),
                 }
                 (run / "test_metrics.json").write_text(json.dumps(full, indent=2, default=str))
-    if len(rows) > 1:
-        gates = yaml.safe_load(Path(a.gates).read_text())
-        clean = rows[0]
-        for r in rows[1:]:
-            r["recall_drop_pp"] = degradation_pp(clean["event_recall"], r["event_recall"])
-            r["aupro_drop_pp"] = degradation_pp(clean["aupro_5"], r["aupro_5"])
-            if r["condition"].endswith(":moderate"):
-                g = moderate_gates(clean, r, gates)
-                r.update({f"gate_{k}": v for k, v in g.items() if not k.endswith("_pp")})
-        pd.DataFrame(rows).to_csv(run / f"{prefix}robustness.csv", index=False)
+    if len(rows) > 1 and rows[0]["condition"] == "clean":
+        write_robustness(rows, run / f"{prefix}robustness.csv", a.gates)
+
+
+def write_robustness(rows, path, gates_path):
+    gates = yaml.safe_load(Path(gates_path).read_text())
+    clean = rows[0]
+    for r in rows[1:]:
+        r["recall_drop_pp"] = degradation_pp(clean["event_recall"], r["event_recall"])
+        r["aupro_drop_pp"] = degradation_pp(clean["aupro_5"], r["aupro_5"])
+        if r["condition"].endswith(":moderate"):
+            g = moderate_gates(clean, r, gates)
+            r.update({f"gate_{k}": v for k, v in g.items() if not k.endswith("_pp")})
+    pd.DataFrame(rows).to_csv(path, index=False)
+
+
+def assemble(run: Path, prefix: str, gates_path):
+    """Robustness csv from the per-condition files of parallel --only jobs, clean first and
+    the corruptions in LEVELS order (the order one job would have written)."""
+    d = run / "conditions"
+    recs = {}
+    for f in sorted(d.glob(f"{prefix}*.json")) if d.exists() else []:
+        if not prefix and f.name.startswith("test_"):
+            continue
+        r = json.loads(f.read_text())
+        recs[r["condition"]] = r
+    if "clean" not in recs:
+        raise SystemExit(f"{run}: no clean condition to assemble against")
+    order = ["clean"] + [f"{n}:{lv}" for n in LEVELS for lv in LEVELS[n]]
+    rows = [recs[k] for k in order if k in recs]
+    write_robustness(rows, run / f"{prefix}robustness.csv", gates_path)
+    print(f"assembled {len(rows)} conditions into {run / f'{prefix}robustness.csv'}")
 
 
 if __name__ == "__main__":

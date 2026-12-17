@@ -780,6 +780,129 @@ def stage_gpu_test():
     )
 
 
+CONDITIONS = ["clean"] + [
+    f"{n}:moderate"
+    for n in ("brightness_dark", "brightness_bright", "motion_blur", "gaussian_noise", "contrast")
+]
+
+
+def stage_final_jobs():
+    """Validation clean pass + test (clean and moderate corruptions) for the models in
+    VI_MODELS, as many small jobs as there are CPU cores, spread over the GPUs.
+
+    Per model, in order: leftover training scoring (YOLO val scores, U-Net re-score with
+    cleaned masks) -> image threshold (calibrate.py, 95% recall on val) -> one validation job
+    (pixel threshold and AUPRO range frozen, val event metrics) -> one test job per condition,
+    in parallel -> assemble. Each job runs the unchanged per-frame Predictor path; only the
+    scheduling is parallel. VI_DRY=1: CPU plumbing check on a few validation frames only."""
+    import threading
+
+    pip_install("ultralytics>=8.3", "anomalib>=2.0")
+    dry = os.environ.get("VI_DRY") == "1"
+    env = environment()
+    gpus = len(env["gpus"]) if env["cuda"] else 0
+    on_cpu = os.environ.get("VI_DEVICE") == "cpu"
+    if on_cpu:
+        gpus = 0
+    elif not dry and not env["cuda"]:
+        raise SystemExit("no GPU: refusing to run GPU stage on CPU")
+    models = [m for m in os.environ.get("VI_MODELS", ",".join(POST_MODELS)).split(",") if m]
+    archive = attach_data()
+    # EfficientAD from its rerun (vi-gpu-anom's first attempt hit OOM), then everything else.
+    copy_runs("/kaggle/input/**/vi-gpu-effad/**/vi/runs/*/seed*", models)
+    copy_runs("/kaggle/input/**/vi/runs/*/seed*", models)
+    for m in models:
+        log(
+            f"{m}: run sources "
+            + ", ".join(sorted(glob.glob(f"/kaggle/input/**/vi/runs/{m}/seed*", recursive=True)))
+        )
+    slots = max(2, os.cpu_count() or 4)
+    tokens = __import__("queue").Queue()
+    for i in range(slots):
+        tokens.put(i % gpus if gpus else None)
+    device = "cpu" if dry or not gpus else "cuda"
+    log(f"models {models}, {slots} job slots over {gpus} GPUs, device {device}, dry={dry}")
+
+    def job(script, *args):
+        g = tokens.get()
+        try:
+            extra = {"OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
+            if g is not None:
+                extra["CUDA_VISIBLE_DEVICES"] = str(g)
+            return py_env(extra, script, *args)
+        finally:
+            tokens.put(g)
+
+    debug = ["--max-sequences", 1, "--max-frames", 20] if dry else []
+
+    def chain(m):
+        d = REPO / "runs" / m / f"seed{SEED}"
+        if not has_weights(m, d):
+            log(f"{m}: no weights at {d}, skipped")
+            return
+        thr = REPO / f"configs/thresholds_{m}.yaml"
+        if not dry and m == "yolov8n" and not (d / "val_scores.parquet").exists():
+            job("finish_yolo", "--run", d, "--data", archive)
+        if not dry and m == "unet":
+            summ = json.loads((d / "summary.json").read_text())
+            if not summ.get("cleaned_annotations") and not summ.get(
+                "rescored_with_cleaned_annotations"
+            ):
+                job("rescore", "--run", d, "--data", archive)
+        if (d / "val_scores.parquet").exists():
+            py("calibrate", "--model", m, "--run", d, "--thresholds", thr, check=False)
+        if dry and not thr.exists():
+            thr.write_text(f"models:\n  {m}:\n    image: 0.5\n")  # dry run only
+        common = ["--model", m, "--run", d, "--data", archive, "--device", device]
+        common += ["--thresholds", thr, "--corruptions", "moderate", "--io-workers", 2]
+        pix = [] if m in ("resnet18", "yolov8n") else ["--calibrate-pixel"]
+        if job("stream_eval", *common, "--split", "val", "--only", "clean", *pix, *debug):
+            log(f"{m}: validation job failed, no test jobs")
+            return
+        split = ["--split", "val"] if dry else ["--split", "test"]
+        ts = [
+            threading.Thread(target=job, args=("stream_eval", *common, *split, "--only", c, *debug))
+            for c in CONDITIONS
+        ]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        py("stream_eval", *common, *split, "--assemble", check=False)
+
+    chains = [threading.Thread(target=chain, args=(m,)) for m in models]
+    for t in chains:
+        t.start()
+    for t in chains:
+        t.join()
+    merge_threshold_files(sorted((REPO / "configs").glob("thresholds_*.yaml")))
+    if not dry:
+        py("evaluate", "--seed", SEED, check=False)
+        rows = []
+        for m in models:
+            f = REPO / "runs" / m / f"seed{SEED}" / "test_metrics.json"
+            if f.exists():
+                r = json.loads(f.read_text())
+                for k in ("frame_auroc_ci95", "frame_auprc_ci95", "aupro_score_range_from_val"):
+                    r[k] = json.dumps(r.get(k))
+                rows.append(r)
+        if rows:
+            import pandas as pd
+
+            out = REPO / "reports/metrics"
+            out.mkdir(parents=True, exist_ok=True)
+            pd.DataFrame(rows).to_csv(out / "test_leaderboard.csv", index=False)
+    rd = [REPO / "runs" / m / f"seed{SEED}" for m in models]
+    print_files(
+        sorted((REPO / "reports/metrics").glob("*"))
+        + [REPO / "configs/thresholds.yaml"]
+        + [d / f for d in rd for f in ("summary.json", "event_metrics.json", "robustness.csv")]
+        + [d / f for d in rd for f in ("test_metrics.json", "test_robustness.csv")]
+        + [d / "test_event_metrics.json" for d in rd]
+        + sorted(p for d in rd for p in (d / "conditions").glob("*.json"))
+    )
+
+
 def main():
     stage = sys.argv[1]
     t0 = time.time()

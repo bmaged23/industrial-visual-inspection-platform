@@ -32,6 +32,15 @@ STAGES = {
     "vi-gpu-eval": ("gpu_eval", "VI GPU Eval", True, True),
     "vi-dry-test": ("dry_test", "VI Dry Test", False, True),
     "vi-gpu-test": ("gpu_test", "VI GPU Test", True, True),
+    "vi-dry-final": ("final_jobs", "VI Dry Final", False, True),
+    "vi-final-a": ("final_jobs", "VI Final A", True, True),
+    "vi-final-b": ("final_jobs", "VI Final B", True, True),
+    "vi-cpu-unet": ("final_jobs", "VI CPU UNet", False, True),
+    "vi-cpu-padim": ("final_jobs", "VI CPU PaDiM", False, True),
+    "vi-cpu-resnet18": ("final_jobs", "VI CPU ResNet18", False, True),
+    "vi-cpu-yolov8n": ("final_jobs", "VI CPU YOLOv8n", False, True),
+    "vi-cpu-effad": ("final_jobs", "VI CPU EffAD", False, True),
+    "vi-gpu-patchcore": ("final_jobs", "VI GPU PatchCore", True, True),
 }
 ENV = {
     "vi-gpu-effad": {"VI_MODELS": "efficientad"},
@@ -41,6 +50,15 @@ ENV = {
     "vi-post-patchcore": {"VI_MODELS": "patchcore", "VI_CORRUPTIONS": "none"},  # slow on CPU
     "vi-post-yolov8n": {"VI_MODELS": "yolov8n"},
     "vi-post-effad": {"VI_MODELS": "efficient_ad"},
+    "vi-dry-final": {"VI_DRY": "1"},
+    "vi-final-a": {"VI_MODELS": "patchcore,unet,yolov8n"},
+    "vi-final-b": {"VI_MODELS": "efficient_ad,padim,resnet18"},
+    "vi-cpu-unet": {"VI_MODELS": "unet", "VI_DEVICE": "cpu"},
+    "vi-cpu-padim": {"VI_MODELS": "padim", "VI_DEVICE": "cpu"},
+    "vi-cpu-resnet18": {"VI_MODELS": "resnet18", "VI_DEVICE": "cpu"},
+    "vi-cpu-yolov8n": {"VI_MODELS": "yolov8n", "VI_DEVICE": "cpu"},
+    "vi-cpu-effad": {"VI_MODELS": "efficient_ad", "VI_DEVICE": "cpu"},
+    "vi-gpu-patchcore": {"VI_MODELS": "patchcore"},
 }
 POST = [k for k in STAGES if k.startswith("vi-post-")]
 EXTRA_SOURCES = {"vi-post-effad": ["vi-gpu-effad"]}  # vi-eval drops Anomalib .ckpt files
@@ -117,7 +135,11 @@ def main():
             "enable_internet": True,
             "dataset_sources": [],
             "kernel_sources": ([f"{a.user}/vi-data"] if needs_data else [])
-            + ([f"{a.user}/{k}" for k in EVAL_SOURCES] if stage in ("eval", "gpu_eval") else [])
+            + (
+                [f"{a.user}/{k}" for k in EVAL_SOURCES]
+                if stage in ("eval", "gpu_eval", "final_jobs")
+                else []
+            )
             + ([f"{a.user}/vi-eval"] if stage in ("post", "final") else [])
             + ([f"{a.user}/vi-gpu-eval"] if stage in ("dry_test", "gpu_test") else [])
             + ([f"{a.user}/{k}" for k in POST] if stage == "final" else [])
