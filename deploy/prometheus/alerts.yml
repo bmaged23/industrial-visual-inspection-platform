@@ -1,0 +1,23 @@
+groups:
+  - name: visioninspect
+    rules:
+      - alert: ModelNotReady
+        expr: vi_ready == 0
+        for: 1m
+        labels: {severity: page}
+        annotations: {summary: "No model loaded"}
+      - alert: HighP95Latency
+        expr: histogram_quantile(0.95, sum(rate(vi_predict_latency_seconds_bucket[5m])) by (le)) > 0.05
+        for: 5m
+        labels: {severity: warn}
+        annotations: {summary: "p95 latency above 50 ms (release gate)"}
+      - alert: ErrorRate
+        expr: sum(rate(vi_requests_total{status!="200"}[5m])) / sum(rate(vi_requests_total[5m])) > 0.01
+        for: 5m
+        labels: {severity: warn}
+        annotations: {summary: "More than 1% of requests failing"}
+      - alert: ScoreDrift
+        expr: vi_drift_psi > 0.2
+        for: 15m
+        labels: {severity: warn}
+        annotations: {summary: "Drift PSI above 0.2; needs human review, never auto-promotes"}

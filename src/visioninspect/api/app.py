@@ -89,6 +89,15 @@ def create_app(predictor=None, load_from_env: bool = True) -> FastAPI:
     m_ready = Gauge("vi_ready", "1 when a model is loaded", registry=reg)
     m_alerts = Counter("vi_defect_frames_total", "Frames labelled defect", registry=reg)
     m_info = Gauge("vi_model_info", "Model version", ["version"], registry=reg)
+    m_psi = Gauge("vi_drift_psi", "Max PSI of the last full drift window", registry=reg)
+    drift = None
+    ref_path = os.environ.get("VI_DRIFT_REFERENCE")  # JSON {feature: [values]} from validation
+    if ref_path and os.path.exists(ref_path):
+        import json
+
+        from ..monitoring import DriftMonitor
+
+        drift = DriftMonitor(json.loads(open(ref_path).read()))
 
     error = None
     if predictor is None and load_from_env:
@@ -154,6 +163,12 @@ def create_app(predictor=None, load_from_env: bool = True) -> FastAPI:
             m_req.labels("predict", "504").inc()
             raise HTTPException(504, "inference timed out") from None
         m_lat.observe(time.perf_counter() - t0)
+        if drift is not None:
+            from ..monitoring import frame_stats
+
+            rec = drift.update({**frame_stats(img), "anomaly_score": pred.image_score})
+            if rec:
+                m_psi.set(max(rec["psi"].values()))
         m_req.labels("predict", "200").inc()
         if pred.image_label == 1:
             m_alerts.inc()

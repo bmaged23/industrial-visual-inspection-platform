@@ -3012,6 +3012,7 @@ export = [
 ]
 serve = [
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "prometheus-client" },
     { name = "python-multipart" },
     { name = "uvicorn" },
@@ -3032,6 +3033,7 @@ requires-dist = [
     { name = "anomalib", marker = "extra == 'anomaly'", specifier = ">=2.0" },
     { name = "fastapi", marker = "extra == 'serve'", specifier = ">=0.115" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27" },
+    { name = "httpx", marker = "extra == 'serve'", specifier = ">=0.27" },
     { name = "mlflow", marker = "extra == 'track'", specifier = ">=2.16" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "onnx", marker = "extra == 'export'", specifier = ">=1.16" },

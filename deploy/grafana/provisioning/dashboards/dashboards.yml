@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: visioninspect
+    folder: VisionInspect
+    type: file
+    options: {path: /var/lib/grafana/dashboards}

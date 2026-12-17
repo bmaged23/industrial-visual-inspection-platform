@@ -1,0 +1,117 @@
+# Local stack (spec M7.2). Core: api + dashboard + prometheus + grafana.
+# Profiles: "mlops" adds postgres, mlflow and airflow; "gpu" runs the API on NVIDIA.
+#   docker compose -f deploy/compose.yaml up -d
+#   docker compose -f deploy/compose.yaml --profile mlops up -d
+# Secrets are files in ../secrets/ (never committed); settings come from ../.env.
+name: visioninspect
+
+x-api: &api
+  build: {context: .., dockerfile: deploy/Dockerfile}
+  image: ${VI_IMAGE:-visioninspect:local}
+  env_file: [../.env]
+  volumes:
+    - ${VI_MODELS_DIR:-../artifacts}:/models:ro
+    - vi-data:/data
+  restart: unless-stopped
+
+services:
+  api:
+    <<: *api
+    ports: ["8000:8000"]
+
+  api-gpu:
+    <<: *api
+    profiles: [gpu]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args: {TORCH_INDEX: "https://download.pytorch.org/whl/cu124"}
+    image: ${VI_IMAGE_GPU:-visioninspect:local-gpu}
+    environment: {VI_DEVICE: cuda}
+    ports: ["8001:8000"]
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+
+  dashboard:
+    image: ${VI_IMAGE:-visioninspect:local}
+    command: ["python", "-m", "visioninspect.dashboard", "--api", "http://api:8000",
+              "--port", "8501"]
+    ports: ["8501:8501"]
+    depends_on: [api]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prom-data:/prometheus
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+    secrets: [grafana_admin_password]
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+
+  postgres:
+    image: postgres:16.4
+    profiles: [mlops]
+    environment:
+      POSTGRES_USER: vi
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_MULTIPLE_DATABASES: mlflow,airflow
+    secrets: [postgres_password]
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vi"]
+      interval: 10s
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.17.2
+    profiles: [mlops]
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        pip install -q psycopg2-binary &&
+        mlflow server --host 0.0.0.0 --port 5000
+        --backend-store-uri postgresql://vi:$$(cat /run/secrets/postgres_password)@postgres/mlflow
+        --artifacts-destination /mlartifacts
+    secrets: [postgres_password]
+    volumes: [mlflow-artifacts:/mlartifacts]
+    ports: ["5000:5000"]
+    depends_on: {postgres: {condition: service_healthy}}
+
+  airflow:
+    image: apache/airflow:2.10.3-python3.12
+    profiles: [mlops]
+    command: standalone
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD: >-
+        sh -c 'echo postgresql+psycopg2://vi:$$(cat /run/secrets/postgres_password)@postgres/airflow'
+    secrets: [postgres_password]
+    volumes: ["../dags:/opt/airflow/dags:ro"]
+    ports: ["8080:8080"]
+    depends_on: {postgres: {condition: service_healthy}}
+
+secrets:
+  postgres_password: {file: ../secrets/postgres_password.txt}
+  grafana_admin_password: {file: ../secrets/grafana_admin_password.txt}
+
+volumes:
+  vi-data: {}
+  prom-data: {}
+  grafana-data: {}
+  pg-data: {}
+  mlflow-artifacts: {}
