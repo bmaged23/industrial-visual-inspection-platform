@@ -7,7 +7,7 @@ WORKDIR /src
 COPY pyproject.toml README.md ./
 COPY src ./src
 RUN python -m venv /opt/venv \
- && /opt/venv/bin/pip install --index-url ${TORCH_INDEX} "torch==2.5.1" "torchvision==0.20.1" \
+ && /opt/venv/bin/pip install --index-url ${TORCH_INDEX} "torch==2.15.0" "torchvision==0.29.2" \
  && /opt/venv/bin/pip install ".[serve,export]"
 
 FROM python:3.12-slim-bookworm AS runtime
