@@ -1,8 +1,10 @@
 # TSFabrics data QA (M1.1)
 
-Checked on 17 December 2026 by reading the Figshare archive remotely. All 3,305 defect masks were
-decoded. Images and cutline masks have **not** been decoded, and the archive MD5 has not been
-verified, because the full 9.2 GB file has not been downloaded.
+Checked on 17 December 2026: first remotely, then on the full archive on a Kaggle CPU kernel
+(`vi-data`, commit 2f6d830). The archive MD5 matches (`0ec5124111b17234b41f529983eb4e98`) and all
+100,447 PNGs (93,196 frames, 3,946 cutline masks, 3,305 defect masks) decode at 800 x 640
+(`pixel_check.json`; some masks are stored as 3- or 4-channel PNGs and are read as grayscale).
+Inventory and split reproduce exactly from the local archive.
 
 ## Confirmed
 
@@ -11,7 +13,21 @@ verified, because the full 9.2 GB file has not been downloaded.
 - 3,296 frames carry a defect label (3 to 9), matching the paper. 3,946 are cutline frames.
 - Every defect mask is 800 x 640 and non-empty after thresholding at 128.
 
-## Problems to resolve before the split is frozen
+## Resolution (approved by Bola, 17 December 2026)
+
+Cleaning rule in `src/visioninspect/data/cleaning.py`, decided from train/val QA before any model
+result and applied identically to every split:
+
+1. Defect masks with a full-height strip plus another region lose the strip (54 masks: train 41
+   missed_stitch + 11 hole, test 2 missed_stitch, none in validation). Strip-only masks
+   (dropped_stitch) are kept.
+2. The 10 normal-labelled frames of `T1_S164_I192_1` (258 to 267, validation) with a strip-only
+   mask become normal. Validation therefore has 173 defect frames in 26 runs.
+
+The rule runs after split allocation; the split itself is unchanged. `random_frames_by_class.jpg`
+shows random train/val frames per class with masks (red defect, blue cutline).
+
+## Problems found (kept for the record)
 
 1. **Cutlines inside defect masks.** 54 defect masks combine a full-height strip with a separate
    region: 43 of the 44 `missed_stitch` masks and 11 `hole` masks. 38 of the 54 lie within 5 frames
