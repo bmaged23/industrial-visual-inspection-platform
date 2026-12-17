@@ -1,5 +1,5 @@
 # Multi-stage, pinned, non-root image for the inspection API (spec M7.2). CPU by default;
-# build with --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu124 for the GPU profile.
+# build with --build-arg TORCH_INDEX=https://pypi.org/simple (CUDA wheels) for the GPU profile.
 FROM python:3.12-slim-bookworm AS build
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
