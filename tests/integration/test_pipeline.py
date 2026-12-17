@@ -263,3 +263,52 @@ def test_stream_eval_one_pass_matches_per_condition_replay(synth, unet_ckpt, tmp
         assert np.array_equal(acc.normal, acc0.normal) and np.array_equal(acc.region, acc0.region)
         key = lambda es: [(e.sequence_id, sorted(e.frame_boxes.items())) for e in es]  # noqa: E731
         assert key(ev) == key(ev0)
+
+
+def test_stream_eval_frame_shards_match_one_job(synth, unet_ckpt, tmp_path):
+    import importlib.util
+    import json
+    import shutil
+
+    import yaml
+
+    archive, df = synth
+    spec = importlib.util.spec_from_file_location("stream_eval", "scripts/stream_eval.py")
+    se = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(se)
+    df = df.copy()
+    seqs = sorted(df["sequence_id"].unique())
+    df["split"] = ["test" if s in seqs[: len(seqs) // 2 or 1] else "val" for s in df["sequence_id"]]
+    man = tmp_path / "manifest.parquet"
+    df.to_parquet(man)
+    runs = {}
+    for name in ("one", "sharded"):
+        run = tmp_path / name
+        run.mkdir()
+        shutil.copy(unet_ckpt, run / "best.pt")
+        thr = tmp_path / f"thr_{name}.yaml"
+        thr.write_text(
+            yaml.safe_dump(
+                {"models": {"unet": {"image": 0.0, "pixel": 0.5, "aupro_range": [0, 1]}}}
+            )
+        )
+        runs[name] = (run, thr)
+    base = lambda run, thr: [  # noqa: E731
+        *("--model", "unet", "--run", str(run), "--data", str(archive)),
+        *("--manifest", str(man), "--thresholds", str(thr), "--split", "test"),
+    ]
+    for cond in ("clean", "contrast:moderate"):
+        se.main([*base(*runs["one"]), "--only", cond])
+        for i in range(3):
+            se.main([*base(*runs["sharded"]), "--only", cond, "--frame-shard", f"{i}/3"])
+    se.main(
+        [*base(*runs["sharded"]), "--only", "clean,contrast:moderate", "--merge-frame-shards", "3"]
+    )
+    for f in ("test_clean.json", "test_contrast_moderate.json"):
+        a = json.loads((runs["one"][0] / "conditions" / f).read_text())
+        b = json.loads((runs["sharded"][0] / "conditions" / f).read_text())
+        a.pop("wall_s"), b.pop("wall_s")
+        assert a == b
+    a = json.loads((runs["one"][0] / "test_metrics.json").read_text())
+    b = json.loads((runs["sharded"][0] / "test_metrics.json").read_text())
+    assert a == b

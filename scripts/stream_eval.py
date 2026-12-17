@@ -258,6 +258,86 @@ def replay_multi(
     return [(np.array(scores[i]), lab, accs[i], events[i]) for i in range(k)]
 
 
+def _shard_name(prefix, cond, i, n):
+    return f"{prefix}{_cname(cond).replace(':', '_')}.fshard{i:03d}of{n:03d}.npz"
+
+
+def score_frame_shard(pred, rows, data, cond, map_range, workers=2, tag="shard"):
+    """Frame-level work for one condition on a slice of frames: image score, detections
+    (exactly what replay feeds the tracker) and AUPRO bins. The tracker itself runs later,
+    in frame order, in merge_frame_shards, so events are identical to an unsharded run."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    local = threading.local()
+
+    def load(r):
+        if not hasattr(local, "store"):
+            local.store = FrameStore(data)
+        img, d, _ = local.store.sample(r)
+        x = img if cond is None else cond.apply(img, r["sequence_id"], int(r["frame_index"]))
+        return x, d
+
+    acc = AUPROAccumulator(*map_range, 4096) if map_range else None
+    out = {"scores": [], "dets": [], "latency": []}
+    prog = Progress(f"{tag} [{_cname(cond)}]", len(rows))
+    with ThreadPoolExecutor(workers) as pool:
+        for r, (x, d) in zip(rows, pool.map(load, rows), strict=True):
+            seq, fi = r["sequence_id"], int(r["frame_index"])
+            p = pred.predict(x, f"{seq}/{fi:06d}")
+            out["scores"].append(p.image_score)
+            if acc is not None and p.pixel_map is not None:
+                acc.update(np.clip(p.pixel_map, *map_range), d)
+            out["dets"].append(
+                [
+                    [e.box[0], e.box[1], e.box[2], e.box[3], e.score, e.severity, e.area_percent]
+                    for e in _detections(p, x.shape, fi)
+                ]
+            )
+            out["latency"].append(p.timing_ms.get("total"))
+            prog.step()
+    return out, acc
+
+
+def merge_frame_shards(files, ev, map_range, model_version, backend_name, fps=30.0):
+    """Combine frame shards of one condition: scores in (sequence, frame) order, AUPRO bins
+    summed, and the event tracker replayed over the stored detections."""
+    parts = [np.load(f, allow_pickle=False) for f in files]
+    seq = np.concatenate([q["sequence_id"] for q in parts])
+    fidx = np.concatenate([q["frame_index"] for q in parts])
+    scores = np.concatenate([q["scores"] for q in parts])
+    labels = np.concatenate([q["labels"] for q in parts])
+    lat = np.concatenate([q["latency"] for q in parts])
+    dets = [d for q in parts for d in json.loads(str(q["dets"]))]
+    order = np.lexsort((fidx, seq))
+    want = ev.sort_values(["sequence_id", "frame_index"])
+    if len(order) != len(want) or not (
+        np.array_equal(seq[order], want["sequence_id"].to_numpy().astype(str))
+        and np.array_equal(fidx[order], want["frame_index"].to_numpy())
+    ):
+        raise SystemExit("frame shards do not cover the split exactly once")
+    acc = None
+    if map_range:
+        acc = AUPROAccumulator(*map_range, 4096)
+        for q in parts:
+            acc.normal += q["acc_normal"]
+            acc.region += q["acc_region"]
+            acc.regions += int(q["acc_regions"])
+    events, tracker, cur = [], None, None
+    for i in order:
+        if seq[i] != cur:
+            if tracker:
+                events += [e for e in tracker.close() if e.confirmed]
+            tracker = EventTracker(str(seq[i]), model_version, backend_name, TrackerConfig(fps=fps))
+            cur = seq[i]
+        fi = int(fidx[i])
+        ds = [Detection(fi, (b[0], b[1], b[2], b[3]), b[4], b[5], b[6]) for b in dets[i]]
+        tracker.update(fi, ds, None if np.isnan(lat[i]) else float(lat[i]))
+    if tracker:
+        events += [e for e in tracker.close() if e.confirmed]
+    return scores[order], labels[order], acc, events
+
+
 def event_metrics(events, gt, frames, temporal_only):
     pred = [
         {"sequence_id": e.sequence_id, "frame_boxes": {int(k): v for k, v in e.frame_boxes.items()}}
@@ -339,6 +419,9 @@ def main(argv=None):
         "<run>/conditions/ so separate jobs can run in parallel, then --assemble",
     )
     ap.add_argument("--assemble", action="store_true", help="build robustness csv from jobs")
+    ap.add_argument("--calibrate-only", action="store_true", help="freeze pixel thr/range, exit")
+    ap.add_argument("--frame-shard", help="i/n: score every n-th slice of frames, one condition")
+    ap.add_argument("--merge-frame-shards", type=int, help="n: merge n frame shards per condition")
     ap.add_argument("--io-workers", type=int, default=4, help="threads reading/corrupting frames")
     ap.add_argument("--one-pass-per-condition", action="store_true", help="old path (slower)")
     ap.add_argument("--device", default="cpu")
@@ -370,15 +453,23 @@ def main(argv=None):
         if not test:
             val = ev
     store = FrameStore(a.data)
-    try:
-        backend = load_backend(a.model, run, a.device)
-    except FileNotFoundError as e:
-        raise SystemExit(f"{a.model}: {e}") from e
     thr_path = Path(a.thresholds)
     t = load(thr_path, a.model) if thr_path.exists() else {}
     if t.get("image") is None:
         raise SystemExit(f"{a.model}: no frozen image threshold; run calibrate.py first")
+    if a.merge_frame_shards:  # no model needed: everything model-side is in the shards
+        from types import SimpleNamespace
+
+        backend = SimpleNamespace(name="pytorch", model_name=a.model)
+    else:
+        try:
+            backend = load_backend(a.model, run, a.device)
+        except FileNotFoundError as e:
+            raise SystemExit(f"{a.model}: {e}") from e
     pred = Predictor(backend, a.model, Thresholds(t["image"], t.get("pixel")))
+    if (a.frame_shard or a.merge_frame_shards) and a.model not in NO_MAP:
+        if not t.get("aupro_range") or t.get("pixel") is None:
+            raise SystemExit(f"{a.model}: sharding needs a frozen pixel threshold and AUPRO range")
     has_map = a.model not in NO_MAP
     if has_map and a.calibrate_pixel:
         res = calibrate_pixel(pred, val, store, a.calibration_normals, a.seed)
@@ -402,6 +493,9 @@ def main(argv=None):
         map_range = (float(lo), float(hi) if hi > lo else float(lo) + 1e-6)
         if not test and not a.max_sequences and not a.max_frames:
             merge_thresholds(thr_path, a.model, {"aupro_range": list(map_range)}, None)
+    if a.calibrate_only:
+        say(f"{a.model}: frozen pixel threshold {pred.thr.pixel}, AUPRO range {map_range}")
+        return
     gt = candidate_gt_events(ev)
     for e in gt:
         e["frame_boxes"] = gt_frame_boxes(ev, store, e)
@@ -415,7 +509,45 @@ def main(argv=None):
         conds = [c for c in conds if name(c) in want]
         conds += [Corruption(*w.split(":")) for w in want if w not in map(name, conds)]
     t_all = time.time()
-    if a.one_pass_per_condition:
+    if a.frame_shard:
+        i, n = (int(v) for v in a.frame_shard.split("/"))
+        if len(conds) != 1:
+            raise SystemExit("--frame-shard takes exactly one condition (--only)")
+        order = ev.sort_values(["sequence_id", "frame_index"])
+        part = np.array_split(np.arange(len(order)), n)[i]
+        rows = [r for _, r in order.iloc[part].iterrows()]
+        say(f"{a.model} {a.split}: frame shard {i}/{n}, {len(rows)} of {len(order)} frames")
+        out, acc = score_frame_shard(
+            pred, rows, a.data, conds[0], map_range, a.io_workers, f"{a.model} {a.split} {i}/{n}"
+        )
+        dest = run / "conditions" / _shard_name(prefix, conds[0], i, n)
+        dest.parent.mkdir(exist_ok=True)
+        sub = order.iloc[part]
+        np.savez(
+            dest,
+            sequence_id=sub["sequence_id"].to_numpy().astype(str),
+            frame_index=sub["frame_index"].to_numpy(),
+            labels=sub["binary_label"].to_numpy().astype(int),
+            scores=np.array(out["scores"], float),
+            latency=np.array([np.nan if v is None else v for v in out["latency"]], float),
+            dets=np.array(json.dumps(out["dets"])),
+            acc_normal=acc.normal if acc is not None else np.zeros(0),
+            acc_region=acc.region if acc is not None else np.zeros(0),
+            acc_regions=np.array(acc.regions if acc is not None else 0),
+        )
+        say(f"wrote {dest} after {time.time() - t_all:.0f}s")
+        return
+    if a.merge_frame_shards:
+        n = a.merge_frame_shards
+        results = []
+        for c in conds:
+            files = [run / "conditions" / _shard_name(prefix, c, i, n) for i in range(n)]
+            missing = [f.name for f in files if not f.exists()]
+            if missing:
+                raise SystemExit(f"missing shards for {_cname(c)}: {missing}")
+            say(f"{a.model} {a.split}: merging {n} shards of {_cname(c)}")
+            results.append(merge_frame_shards(files, ev, map_range, pred.model_version, "pytorch"))
+    elif a.one_pass_per_condition:
         results = None
     else:
         say(

@@ -41,6 +41,9 @@ STAGES = {
     "vi-cpu-yolov8n": ("final_jobs", "VI CPU YOLOv8n", False, True),
     "vi-cpu-effad": ("final_jobs", "VI CPU EffAD", False, True),
     "vi-gpu-patchcore": ("final_jobs", "VI GPU PatchCore", True, True),
+    "vi-cpu-pc-calib": ("pc_calib", "VI CPU PC Calib", False, True),
+    **{f"vi-cpu-pc-{k}": ("pc_shards", f"VI CPU PC {k}", False, True) for k in range(5)},
+    "vi-cpu-pc-merge": ("pc_merge", "VI CPU PC Merge", False, True),
 }
 ENV = {
     "vi-gpu-effad": {"VI_MODELS": "efficientad"},
@@ -59,6 +62,8 @@ ENV = {
     "vi-cpu-yolov8n": {"VI_MODELS": "yolov8n", "VI_DEVICE": "cpu"},
     "vi-cpu-effad": {"VI_MODELS": "efficient_ad", "VI_DEVICE": "cpu"},
     "vi-gpu-patchcore": {"VI_MODELS": "patchcore"},
+    **{f"vi-cpu-pc-{k}": {"VI_PC_SESSION": str(k), "VI_PC_CONDS": "clean"} for k in range(5)},
+    "vi-cpu-pc-merge": {"VI_PC_CONDS": "clean"},
 }
 POST = [k for k in STAGES if k.startswith("vi-post-")]
 EXTRA_SOURCES = {"vi-post-effad": ["vi-gpu-effad"]}  # vi-eval drops Anomalib .ckpt files
@@ -142,6 +147,9 @@ def main():
             )
             + ([f"{a.user}/vi-eval"] if stage in ("post", "final") else [])
             + ([f"{a.user}/vi-gpu-eval"] if stage in ("dry_test", "gpu_test") else [])
+            + ([f"{a.user}/vi-gpu-anom"] if stage in ("pc_calib", "pc_shards") else [])
+            + ([f"{a.user}/vi-cpu-pc-calib"] if stage in ("pc_shards", "pc_merge") else [])
+            + ([f"{a.user}/vi-cpu-pc-{k}" for k in range(5)] if stage == "pc_merge" else [])
             + ([f"{a.user}/{k}" for k in POST] if stage == "final" else [])
             + [f"{a.user}/{k}" for k in EXTRA_SOURCES.get(slug, [])],
             "competition_sources": [],

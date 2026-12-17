@@ -906,6 +906,106 @@ def stage_final_jobs():
     )
 
 
+PC_SESSIONS = int(os.environ.get("VI_PC_SESSIONS", "5"))
+PC_PROCS = 4  # Kaggle CPU sessions have 4 cores
+
+
+def _pc_thresholds():
+    src = sorted(glob.glob("/kaggle/input/**/configs/thresholds_patchcore.yaml", recursive=True))
+    if not src:
+        raise SystemExit("attach vi-cpu-pc-calib: no frozen PatchCore thresholds")
+    dest = REPO / "configs/thresholds_patchcore.yaml"
+    shutil.copy(src[0], dest)
+    log(f"frozen PatchCore thresholds from {src[0]}:\n{dest.read_text()}")
+    return dest
+
+
+def stage_pc_calib():
+    """CPU. PatchCore image threshold (95% recall on val scores) and, on validation frames
+    only, its pixel threshold and AUPRO range. Frozen for the test shards."""
+    environment()
+    archive = attach_data()
+    copy_runs("/kaggle/input/**/vi/runs/*/seed*", ["patchcore"])
+    d = REPO / "runs/patchcore" / f"seed{SEED}"
+    thr = REPO / "configs/thresholds_patchcore.yaml"
+    py("calibrate", "--model", "patchcore", "--run", d, "--thresholds", thr)
+    py(
+        "stream_eval",
+        "--model",
+        "patchcore",
+        "--run",
+        d,
+        "--data",
+        archive,
+        "--split",
+        "val",
+        "--thresholds",
+        thr,
+        "--calibrate-pixel",
+        "--calibrate-only",
+    )
+    print_files([thr])
+
+
+def stage_pc_shards():
+    """CPU. One of PC_SESSIONS sessions scoring PatchCore test frames: PC_PROCS processes,
+    each a contiguous slice of frames, for every condition in VI_PC_CONDS."""
+    environment()
+    archive = attach_data()
+    copy_runs("/kaggle/input/**/vi/runs/*/seed*", ["patchcore"])
+    thr = _pc_thresholds()
+    k = int(os.environ["VI_PC_SESSION"])
+    n = PC_SESSIONS * PC_PROCS
+    d = REPO / "runs/patchcore" / f"seed{SEED}"
+    conds = os.environ.get("VI_PC_CONDS", "clean").split(",")
+    jobs = [[] for _ in range(PC_PROCS)]
+    for c in conds:
+        for j in range(PC_PROCS):
+            args = ["--model", "patchcore", "--run", d, "--data", archive, "--split", "test"]
+            args += ["--thresholds", thr, "--only", c, "--frame-shard", f"{k * PC_PROCS + j}/{n}"]
+            args += ["--io-workers", 1]
+            jobs[j].append(("stream_eval", args, {}))
+    import threading
+
+    def worker(js):
+        for script, args, _ in js:
+            py_env({"OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}, script, *args)
+
+    ts = [threading.Thread(target=worker, args=(js,)) for js in jobs]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    got = sorted((d / "conditions").glob("*.npz"))
+    log(f"session {k}: {len(got)} shard files: {[f.name for f in got]}")
+    # keep only this session's small outputs (the model bank is not needed downstream)
+    for f in d.iterdir():
+        if f.name != "conditions":
+            shutil.rmtree(f) if f.is_dir() else f.unlink()
+
+
+def stage_pc_merge():
+    """CPU. Merge every PatchCore test shard: metrics, events, robustness, test_metrics."""
+    environment()
+    archive = attach_data()
+    thr = _pc_thresholds()
+    d = REPO / "runs/patchcore" / f"seed{SEED}"
+    (d / "conditions").mkdir(parents=True, exist_ok=True)
+    for f in glob.glob("/kaggle/input/**/runs/patchcore/seed*/conditions/*.npz", recursive=True):
+        shutil.copy(f, d / "conditions" / Path(f).name)
+    conds = os.environ.get("VI_PC_CONDS", "clean")
+    n = PC_SESSIONS * PC_PROCS
+    args = ["--model", "patchcore", "--run", d, "--data", archive, "--split", "test"]
+    args += ["--thresholds", thr, "--only", conds, "--merge-frame-shards", n]
+    py("stream_eval", *args)
+    if "," in conds:
+        py("stream_eval", *args[:8], "--assemble", check=False)
+    print_files(
+        [d / "test_metrics.json", d / "test_event_metrics.json", d / "test_robustness.csv"]
+        + sorted((d / "conditions").glob("*.json"))
+    )
+
+
 def main():
     stage = sys.argv[1]
     t0 = time.time()
