@@ -193,3 +193,44 @@ def test_stream_eval_writes_event_and_robustness(synth, unet_ckpt, tmp_path):
     assert "gate_event_recall" in rob.columns
     t = yaml.safe_load(thr.read_text())["models"]["unet"]
     assert t["image"] == 0.0 and "pixel" in t
+
+
+def test_stream_eval_test_split_uses_frozen_thresholds(synth, unet_ckpt, tmp_path):
+    import importlib.util
+    import json
+    import shutil
+
+    import pandas as pd
+    import pytest
+    import yaml
+
+    archive, df = synth
+    spec = importlib.util.spec_from_file_location("stream_eval", "scripts/stream_eval.py")
+    se = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(se)
+    run = tmp_path / "unet"
+    run.mkdir()
+    shutil.copy(unet_ckpt, run / "best.pt")
+    df = df.copy()
+    seqs = sorted(df["sequence_id"].unique())
+    df["split"] = ["test" if s in seqs[: len(seqs) // 2 or 1] else "val" for s in df["sequence_id"]]
+    man = tmp_path / "manifest.parquet"
+    df.to_parquet(man)
+    thr = tmp_path / "thresholds.yaml"
+    frozen = {"models": {"unet": {"image": 0.0, "pixel": 0.5}}}
+    thr.write_text(yaml.safe_dump(frozen))
+    base = ["--model", "unet", "--run", str(run), "--data", str(archive)]
+    base += ["--manifest", str(man), "--thresholds", str(thr), "--split", "test"]
+    with pytest.raises(SystemExit):
+        se.main([*base, "--calibrate-pixel"])
+    se.main([*base, "--corruptions", "contrast:moderate"])
+    assert yaml.safe_load(thr.read_text()) == frozen  # nothing re-calibrated on test
+    m = json.loads((run / "test_metrics.json").read_text())
+    assert m["split"] == "test" and m["image_threshold"] == 0.0 and m["pixel_threshold"] == 0.5
+    assert m["frames"] == int((df["split"] == "test").sum())
+    assert {"frame_auroc_ci95", "aupro_30", "recall_at_threshold"} <= set(m)
+    rob = pd.read_csv(run / "test_robustness.csv")
+    assert list(rob["condition"]) == ["clean", "contrast:moderate"]
+    assert set(rob["split"]) == {"test"}
+    assert not (run / "event_metrics.json").exists()
+    assert len(pd.read_parquet(run / "test_scores.parquet")) == m["frames"]

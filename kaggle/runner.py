@@ -700,6 +700,86 @@ def stage_gpu_eval():
     )
 
 
+def _frozen_setup():
+    """Runs and frozen validation thresholds from the attached vi-gpu-eval output."""
+    archive = attach_data()
+    copy_runs("/kaggle/input/**/vi/runs/*/seed*")
+    src = sorted(glob.glob("/kaggle/input/**/vi/configs/thresholds.yaml", recursive=True))
+    if not src:
+        raise SystemExit("no frozen thresholds.yaml from vi-gpu-eval attached")
+    shutil.copy(src[0], REPO / "configs/thresholds.yaml")
+    log(f"frozen thresholds from {src[0]}")
+    import yaml
+
+    thr = (yaml.safe_load((REPO / "configs/thresholds.yaml").read_text()) or {}).get("models") or {}
+    run_dir = {m: REPO / "runs" / m / f"seed{SEED}" for m in POST_MODELS}
+    ready = []
+    for m, d in run_dir.items():
+        t = thr.get(m) or {}
+        ok = has_weights(m, d) and t.get("image") is not None
+        ok = ok and (m in ("resnet18", "yolov8n") or t.get("pixel") is not None)
+        log(
+            f"{m}: weights={has_weights(m, d)} "
+            f"image_thr={t.get('image')} pixel_thr={t.get('pixel')}"
+        )
+        if ok:
+            ready.append(m)
+    return archive, run_dir, ready
+
+
+TEST_SPLIT = [["unet", "patchcore", "yolov8n"], ["efficient_ad", "padim", "resnet18"]]
+
+
+def stage_dry_test():
+    """CPU. Plumbing check for gpu_test on a few validation frames per model (never test)."""
+    pip_install("ultralytics>=8.3", "anomalib>=2.0")
+    environment()
+    archive, run_dir, ready = _frozen_setup()
+    for m in ready:
+        args = ["--model", m, "--run", run_dir[m], "--data", archive, "--split", "val"]
+        args += ["--max-sequences", 1, "--max-frames", 30, "--corruptions", "contrast:moderate"]
+        py("stream_eval", *args, check=False)
+    log(f"ready for test: {ready}")
+
+
+def stage_gpu_test():
+    """GPU (T4 x2). Final report on the sealed test split: all six models, clean plus the
+    moderate corruptions, with every threshold frozen from validation (no calibration here)."""
+    pip_install("ultralytics>=8.3", "anomalib>=2.0")
+    if not environment()["cuda"]:
+        raise SystemExit("no GPU: refusing to run GPU stage on CPU")
+    archive, run_dir, ready = _frozen_setup()
+    corr = os.environ.get("VI_CORRUPTIONS", "moderate")
+    jobs = [[], []]
+    for g, models in enumerate(TEST_SPLIT):
+        for m in models:
+            if m in ready:
+                args = ["--model", m, "--run", run_dir[m], "--data", archive, "--device", "cuda"]
+                args += ["--split", "test", "--corruptions", corr]
+                jobs[g].append(("stream_eval", args, {}))
+    on_gpus(jobs)
+    import pandas as pd
+
+    rows = []
+    for d in run_dir.values():
+        f = d / "test_metrics.json"
+        if f.exists():
+            r = json.loads(f.read_text())
+            for k in ("frame_auroc_ci95", "frame_auprc_ci95"):
+                r[k] = json.dumps(r.get(k))
+            rows.append(r)
+    out = REPO / "reports/metrics"
+    out.mkdir(parents=True, exist_ok=True)
+    if rows:
+        pd.DataFrame(rows).to_csv(out / "test_leaderboard.csv", index=False)
+    print_files(
+        [out / "test_leaderboard.csv", REPO / "configs/thresholds.yaml"]
+        + sorted((REPO / "runs").glob("*/seed*/test_metrics.json"))
+        + sorted((REPO / "runs").glob("*/seed*/test_robustness.csv"))
+        + sorted((REPO / "runs").glob("*/seed*/test_event_metrics.json"))
+    )
+
+
 def main():
     stage = sys.argv[1]
     t0 = time.time()

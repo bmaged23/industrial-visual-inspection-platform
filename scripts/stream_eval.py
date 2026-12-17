@@ -15,7 +15,12 @@ python scripts/stream_eval.py --model unet --run runs/unet/seed42 --data TSfabri
 
 ResNet-18 has no map or boxes: it gets one whole-frame box per positive frame and is matched
 on time only (``temporal_only``). YOLOv8n uses its own boxes (confidence >= the frozen image
-threshold) and has no map, so no AUPRO. The test split is never read.
+threshold) and has no map, so no AUPRO. The test split is never read unless --split test.
+
+Final report (--split test): every threshold, the AUPRO score range and the corruption seeds
+are frozen from validation and only read here; --calibrate-pixel is refused. Outputs go to
+``<run>/test_event_metrics.json``, ``<run>/test_robustness.csv``, ``<run>/test_metrics.json``
+(clean metrics with sequence-bootstrap 95% intervals) and ``<run>/test_scores.parquet``.
 """
 
 import argparse
@@ -150,15 +155,42 @@ def event_metrics(events, gt, frames, temporal_only):
     }
 
 
-def frame_metrics(scores, labels, acc):
+def frame_metrics(scores, labels, acc, image_threshold=None):
     out = {
         "frame_auroc": auroc(labels, scores),
         "frame_auprc": average_precision(labels, scores),
         "aupro_5": None,
+        "aupro_30": None,
     }
     if acc is not None and acc.regions:
         out["aupro_5"] = acc.compute(0.05)
+        out["aupro_30"] = acc.compute(0.30)
+    if image_threshold is not None and len(labels):
+        pos = scores >= image_threshold
+        tp = int((pos & (labels == 1)).sum())
+        out["recall_at_threshold"] = tp / max(int((labels == 1).sum()), 1)
+        out["precision_at_threshold"] = tp / int(pos.sum()) if pos.any() else None
+        out["false_positive_rate_at_threshold"] = int((pos & (labels == 0)).sum()) / max(
+            int((labels == 0).sum()), 1
+        )
     return out
+
+
+def sequence_bootstrap(scores, labels, seqs, n=1000, seed=42):
+    """95% intervals for frame AUROC/AP, resampling whole sequences (frames within a
+    sequence are not independent)."""
+    rng = np.random.default_rng(seed)
+    uniq = np.unique(seqs)
+    idx = {s: np.flatnonzero(seqs == s) for s in uniq}
+    au, apv = [], []
+    for _ in range(n):
+        pick = np.concatenate([idx[s] for s in rng.choice(uniq, len(uniq), replace=True)])
+        y, x = labels[pick], scores[pick]
+        if 0 < y.sum() < len(y):
+            au.append(auroc(y, x))
+            apv.append(average_precision(y, x))
+    q = lambda v: [float(np.quantile(v, 0.025)), float(np.quantile(v, 0.975))] if v else None  # noqa: E731
+    return {"frame_auroc_ci95": q(au), "frame_auprc_ci95": q(apv), "bootstrap_resamples": len(au)}
 
 
 def main(argv=None):
@@ -174,7 +206,9 @@ def main(argv=None):
     ap.add_argument("--calibrate-pixel", action="store_true")
     ap.add_argument("--calibration-normals", type=int, default=400)
     ap.add_argument("--corruptions", default="none", help="none|mild|moderate|severe|all|n:l,...")
-    ap.add_argument("--max-sequences", type=int, help="debug: only the first N val sequences")
+    ap.add_argument("--max-sequences", type=int, help="debug: only the first N sequences")
+    ap.add_argument("--max-frames", type=int, help="debug: only the first N frames per sequence")
+    ap.add_argument("--split", default="val", choices=["val", "test"])
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--seed", type=int, default=42)
     a = ap.parse_args(argv)
@@ -182,10 +216,24 @@ def main(argv=None):
         print(f"{a.model}: not supported by the shared Predictor yet, skipping")
         return
     run = Path(a.run)
+    test = a.split == "test"
+    if test and a.calibrate_pixel:
+        raise SystemExit("--calibrate-pixel is validation-only; test reads frozen thresholds")
+    prefix = "test_" if test else ""
     man = pd.read_parquet(a.manifest)
     val = man[man["split"] == "val"]
+    ev = man[man["split"] == a.split]
     if a.max_sequences:
-        val = val[val["sequence_id"].isin(sorted(val["sequence_id"].unique())[: a.max_sequences])]
+        ev = ev[ev["sequence_id"].isin(sorted(ev["sequence_id"].unique())[: a.max_sequences])]
+        if not test:
+            val = ev
+    if a.max_frames:
+        ev = ev[
+            ev["frame_index"]
+            < ev.groupby("sequence_id")["frame_index"].transform("min") + a.max_frames
+        ]
+        if not test:
+            val = ev
     store = FrameStore(a.data)
     try:
         backend = load_backend(a.model, run, a.device)
@@ -203,6 +251,8 @@ def main(argv=None):
         if res.get("pixel") is not None:
             merge_thresholds(thr_path, a.model, res, f"stream_eval val, seed {a.seed}")
             pred.thr = Thresholds(t["image"], res["pixel"])
+    if has_map and pred.thr.pixel is None and test:
+        raise SystemExit(f"{a.model}: no frozen pixel threshold from validation")
     if has_map and pred.thr.pixel is None:
         print("WARNING: no pixel threshold, so no boxes or events for this pixel model")
     map_range = None
@@ -213,20 +263,21 @@ def main(argv=None):
         )
         lo, hi = np.quantile(vals, [0.0, 0.99999])
         map_range = (float(lo), float(hi) if hi > lo else float(lo) + 1e-6)
-    gt = candidate_gt_events(val)
+    gt = candidate_gt_events(ev)
     for e in gt:
-        e["frame_boxes"] = gt_frame_boxes(val, store, e)
+        e["frame_boxes"] = gt_frame_boxes(ev, store, e)
     gt = [e for e in gt if e["frame_boxes"]]
 
     rows = []
     conds = [None] + corruption_list(a.corruptions)
     for c in conds:
         t0 = time.time()
-        scores, labels, acc, events = replay(pred, val, store, c, map_range)
+        scores, labels, acc, events = replay(pred, ev, store, c, map_range)
         rec = {
+            "split": a.split,
             "condition": "clean" if c is None else f"{c.name}:{c.level}",
             "frames": int(len(labels)),
-            **frame_metrics(scores, labels, acc),
+            **frame_metrics(scores, labels, acc, t["image"]),
             **event_metrics(events, gt, len(labels), a.model == "resnet18"),
             "wall_s": round(time.time() - t0, 1),
         }
@@ -243,9 +294,31 @@ def main(argv=None):
                 "events_matched",
                 "temporal_only",
             )
-            (run / "event_metrics.json").write_text(
+            (run / f"{prefix}event_metrics.json").write_text(
                 json.dumps({k: rec[k] for k in keep}, indent=2, default=str)
             )
+            if test:
+                order = ev.sort_values(["sequence_id", "frame_index"])
+                seqs = order["sequence_id"].to_numpy()
+                pd.DataFrame(
+                    {
+                        "image_path": order["image_path"].to_numpy(),
+                        "sequence_id": seqs,
+                        "score": scores,
+                        "label": labels,
+                    }
+                ).to_parquet(run / "test_scores.parquet", index=False)
+                full = {
+                    "model": a.model,
+                    "split": "test",
+                    "frozen_from": "validation",
+                    "image_threshold": t["image"],
+                    "pixel_threshold": pred.thr.pixel,
+                    "aupro_score_range_from_val": map_range,
+                    **{k: v for k, v in rec.items() if k != "wall_s"},
+                    **sequence_bootstrap(scores, labels, seqs, seed=a.seed),
+                }
+                (run / "test_metrics.json").write_text(json.dumps(full, indent=2, default=str))
     if len(rows) > 1:
         gates = yaml.safe_load(Path(a.gates).read_text())
         clean = rows[0]
@@ -255,7 +328,7 @@ def main(argv=None):
             if r["condition"].endswith(":moderate"):
                 g = moderate_gates(clean, r, gates)
                 r.update({f"gate_{k}": v for k, v in g.items() if not k.endswith("_pp")})
-        pd.DataFrame(rows).to_csv(run / "robustness.csv", index=False)
+        pd.DataFrame(rows).to_csv(run / f"{prefix}robustness.csv", index=False)
 
 
 if __name__ == "__main__":
