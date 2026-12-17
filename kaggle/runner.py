@@ -518,6 +518,188 @@ def stage_final():
     )
 
 
+def py_env(env, script, *args):
+    """Like py(), with extra environment variables (e.g. CUDA_VISIBLE_DEVICES), never fatal."""
+    log(f"$ [{env}] {script} " + " ".join(map(str, args)))
+    t = time.time()
+    r = subprocess.run(
+        [sys.executable, f"scripts/{script}.py", *map(str, args)],
+        cwd=REPO,
+        env={**os.environ, **env},
+    )
+    log(f"{script} {args[:2]} exit {r.returncode} after {time.time() - t:.0f}s")
+    return r.returncode
+
+
+def on_gpus(jobs_per_gpu):
+    """Run each GPU's job list sequentially, the GPUs in parallel (Kaggle T4 x2)."""
+    import threading
+
+    def worker(gpu, jobs):
+        for script, args, extra in jobs:
+            py_env({"CUDA_VISIBLE_DEVICES": str(gpu), **extra}, script, *args)
+
+    threads = [
+        threading.Thread(target=worker, args=(g, jobs)) for g, jobs in enumerate(jobs_per_gpu)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+
+def stage_gpu_eval():
+    """GPU (T4 x2). Everything after training in one session, two GPUs in parallel:
+    finish YOLO scoring and re-score U-Net, calibrate, evaluate; stream/event and robustness
+    evaluation of all six models; CPU benchmarks and ONNX export (CPU numbers, labelled so);
+    final ranking with event metrics and the demo video. Same computations as the CPU stages,
+    so accuracy is unchanged; only the device differs."""
+    pip_install("ultralytics>=8.3", "anomalib>=2.0", "onnx>=1.16", "onnxruntime>=1.18")
+    if not environment()["cuda"]:
+        raise SystemExit("no GPU: refusing to run GPU stage on CPU")
+    archive = attach_data()
+    copy_runs("/kaggle/input/**/vi/runs/*/seed*")
+    run_dir = {m: REPO / "runs" / m / f"seed{SEED}" for m in POST_MODELS}
+    for m, d in run_dir.items():
+        log(f"{m}: weights={has_weights(m, d)} at {d}")
+
+    # A. Leftovers from training, one per GPU.
+    a = [[], []]
+    d = run_dir["yolov8n"]
+    if has_weights("yolov8n", d) and not (d / "val_scores.parquet").exists():
+        a[0].append(("finish_yolo", ["--run", d, "--data", archive], {}))
+    d = run_dir["unet"]
+    if has_weights("unet", d):
+        summ = json.loads((d / "summary.json").read_text())
+        if not summ.get("cleaned_annotations") and not summ.get(
+            "rescored_with_cleaned_annotations"
+        ):
+            a[1].append(("rescore", ["--run", d, "--data", archive], {}))
+    on_gpus(a)
+    for m, d in run_dir.items():
+        if (d / "val_scores.parquet").exists():
+            calibrate(m)
+    py("evaluate", "--seed", SEED, check=False)
+    try:
+        per_sequence_report()
+    except Exception as e:  # diagnostic only
+        log(f"per-sequence report failed: {e!r}")
+    print_files(
+        sorted((REPO / "reports/metrics").glob("*"))
+        + [REPO / "configs/thresholds.yaml"]
+        + sorted((REPO / "runs").glob("*/seed*/summary.json"))
+    )
+
+    # B. Stream/event + robustness evaluation on GPU. Each GPU writes its own thresholds file
+    # (pixel thresholds), merged afterwards, so the two workers never race on one file.
+    corr = os.environ.get("VI_CORRUPTIONS", "moderate")
+    split = [["unet", "patchcore", "yolov8n"], ["efficient_ad", "padim", "resnet18"]]
+    b = [[], []]
+    for g, models in enumerate(split):
+        thr = REPO / f"configs/thresholds_gpu{g}.yaml"
+        shutil.copy(REPO / "configs/thresholds.yaml", thr)
+        for m in models:
+            if has_weights(m, run_dir[m]):
+                args = ["--model", m, "--run", run_dir[m], "--data", archive, "--device", "cuda"]
+                args += ["--calibrate-pixel", "--corruptions", corr, "--thresholds", thr]
+                b[g].append(("stream_eval", args, {}))
+    on_gpus(b)
+    merge_threshold_files([REPO / f"configs/thresholds_gpu{g}.yaml" for g in range(2)])
+
+    # C. CPU benchmarks (target-hardware proxy, labelled as Kaggle CPU) and ONNX export.
+    bench = ["--data", archive, "--manifest", "data/manifest.parquet", "--warmup", 20]
+    bench += ["--frames", 300]
+    files = []
+    for m, d in run_dir.items():
+        if not has_weights(m, d):
+            continue
+        py(
+            "benchmark",
+            "--model",
+            m,
+            "--run",
+            d,
+            *bench,
+            "--out",
+            d / "benchmark.json",
+            check=False,
+        )
+        files += [d / f for f in ("event_metrics.json", "robustness.csv", "benchmark.json")]
+        if m in ONNX_MODELS:
+            onnx_dir = REPO / "artifacts/onnx"
+            py(
+                "export",
+                "--model",
+                m,
+                "--checkpoint",
+                d / CKPT[m],
+                "--data",
+                archive,
+                "--manifest",
+                "data/manifest.parquet",
+                "--out",
+                onnx_dir,
+                check=False,
+            )
+            onnx = onnx_dir / f"{m}.onnx"
+            if onnx.exists():
+                py(
+                    "benchmark",
+                    "--model",
+                    m,
+                    "--run",
+                    d,
+                    "--onnx",
+                    onnx,
+                    *bench,
+                    "--out",
+                    d / "benchmark_onnx.json",
+                    check=False,
+                )
+            files += [d / "benchmark_onnx.json", onnx_dir / f"{m}_export.json"]
+    print_files(files)
+
+    # D. Final ranking with event and speed metrics, demo video of the top candidate.
+    py("evaluate", "--seed", SEED, check=False)
+    import pandas as pd
+
+    cand = REPO / "reports/metrics/candidates.csv"
+    board = pd.read_csv(REPO / "reports/metrics/leaderboard.csv")
+    pick = pd.read_csv(cand)["model"].tolist() if cand.exists() else []
+    pick = [m for m in pick if m in POST_MODELS] or [
+        m for m in board.sort_values("frame_auprc", ascending=False)["model"] if m in POST_MODELS
+    ]
+    if pick:
+        m = pick[0]
+        man = pd.read_parquet(REPO / "data/manifest.parquet")
+        val = man[man["split"] == "val"]
+        seq = val.groupby("sequence_id")["binary_label"].sum().idxmax()
+        out = REPO / "reports/video" / f"{m}_{seq}.mp4"
+        py(
+            "video",
+            "--model",
+            m,
+            "--run",
+            run_dir[m],
+            "--data",
+            archive,
+            "--manifest",
+            "data/manifest.parquet",
+            "--sequence",
+            seq,
+            "--out",
+            out,
+            check=False,
+        )
+        print_files([out.with_suffix(".summary.json")])
+    print_files(
+        sorted((REPO / "reports/metrics").glob("*"))
+        + [REPO / "configs/thresholds.yaml"]
+        + sorted((REPO / "runs").glob("*/seed*/robustness.csv"))
+        + sorted((REPO / "runs").glob("*/seed*/summary.json"))
+    )
+
+
 def main():
     stage = sys.argv[1]
     t0 = time.time()

@@ -29,6 +29,7 @@ STAGES = {
     "vi-post-yolov8n": ("post", "VI Post YOLOv8n", False, True),
     "vi-post-effad": ("post", "VI Post EffAD", False, True),
     "vi-final": ("final", "VI Final", False, True),
+    "vi-gpu-eval": ("gpu_eval", "VI GPU Eval", True, True),
 }
 ENV = {
     "vi-gpu-effad": {"VI_MODELS": "efficientad"},
@@ -114,7 +115,7 @@ def main():
             "enable_internet": True,
             "dataset_sources": [],
             "kernel_sources": ([f"{a.user}/vi-data"] if needs_data else [])
-            + ([f"{a.user}/{k}" for k in EVAL_SOURCES] if stage == "eval" else [])
+            + ([f"{a.user}/{k}" for k in EVAL_SOURCES] if stage in ("eval", "gpu_eval") else [])
             + ([f"{a.user}/vi-eval"] if stage in ("post", "final") else [])
             + ([f"{a.user}/{k}" for k in POST] if stage == "final" else [])
             + [f"{a.user}/{k}" for k in EXTRA_SOURCES.get(slug, [])],
