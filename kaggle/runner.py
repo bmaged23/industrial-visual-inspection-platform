@@ -33,6 +33,7 @@ WORK = Path("/kaggle/working") if Path("/kaggle").exists() else REPO.parent
 SCRATCH = Path(os.environ.setdefault("VI_SCRATCH", "/tmp/vi_scratch"))
 SEED = 42
 LOG = []
+os.environ.setdefault("PYTHONUNBUFFERED", "1")  # child output reaches the Kaggle log live
 
 
 def log(msg):
@@ -826,7 +827,7 @@ def stage_final_jobs():
     def job(script, *args):
         g = tokens.get()
         try:
-            extra = {"OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
+            extra = {"OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "PYTHONUNBUFFERED": "1"}
             if g is not None:
                 extra["CUDA_VISIBLE_DEVICES"] = str(g)
             return py_env(extra, script, *args)
@@ -836,6 +837,7 @@ def stage_final_jobs():
     debug = ["--max-sequences", 1, "--max-frames", 20] if dry else []
 
     def chain(m):
+        log(f"{m}: start")
         d = REPO / "runs" / m / f"seed{SEED}"
         if not has_weights(m, d):
             log(f"{m}: no weights at {d}, skipped")
@@ -869,6 +871,7 @@ def stage_final_jobs():
         for t in ts:
             t.join()
         py("stream_eval", *common, *split, "--assemble", check=False)
+        log(f"{m}: all jobs done")
 
     chains = [threading.Thread(target=chain, args=(m,)) for m in models]
     for t in chains:

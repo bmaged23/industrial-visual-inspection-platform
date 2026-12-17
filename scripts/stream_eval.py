@@ -65,6 +65,31 @@ def corruption_list(spec: str) -> list[Corruption]:
     return out
 
 
+def say(msg):
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+class Progress:
+    """Flushed progress lines: frames done/total, rate, elapsed and ETA."""
+
+    def __init__(self, tag, total, every=250):
+        self.tag, self.total, self.every = tag, int(total), every
+        self.t0 = time.time()
+        self.done = 0
+
+    def step(self, n=1):
+        self.done += n
+        if self.done % self.every == 0 or self.done == self.total:
+            el = time.time() - self.t0
+            rate = self.done / el if el else 0.0
+            eta = (self.total - self.done) / rate if rate else float("nan")
+            pct = 100 * self.done / max(self.total, 1)
+            say(
+                f"{self.tag}: {self.done}/{self.total} frames ({pct:.1f}%), "
+                f"{rate:.2f} frames/s, elapsed {el / 60:.1f} min, ETA {eta / 60:.1f} min"
+            )
+
+
 def merge_thresholds(path: Path, model: str, values: dict, evidence: str | None) -> None:
     doc = (yaml.safe_load(path.read_text()) if path.exists() else {}) or {}
     entry = (doc.setdefault("models", {}) or {}).get(model, {}) or {}
@@ -80,7 +105,14 @@ def calibrate_pixel(pred, val, store, normals: int, seed: int) -> dict:
     normal = val[val["binary_label"] == 0]
     normal = normal.sample(min(normals, len(normal)), random_state=seed)
     maps, masks = [], []
-    for _, r in pd.concat([defect, normal]).iterrows():
+    rows = pd.concat([defect, normal])
+    prog = Progress(
+        f"pixel calibration ({len(defect)} defect + {len(normal)} normal val frames)",
+        len(rows),
+        every=50,
+    )
+    for _, r in rows.iterrows():
+        prog.step()
         img, d, _ = store.sample(r)
         p = pred.predict(img)
         if p.pixel_map is None:
@@ -135,6 +167,10 @@ def replay(pred, val, store, corruption=None, map_range=None, fps=30.0):
     return np.array(scores), np.array(labels), acc, events
 
 
+def _cname(c):
+    return "clean" if c is None else f"{c.name}:{c.level}"
+
+
 def _detections(p, img_shape, fi):
     if p.image_label != 1:
         return []
@@ -152,7 +188,9 @@ def _detections(p, img_shape, fi):
     ]
 
 
-def replay_multi(pred, ev, data, conds, map_range=None, fps=30.0, workers=4, chunk=32):
+def replay_multi(
+    pred, ev, data, conds, map_range=None, fps=30.0, workers=4, chunk=32, tag="replay"
+):
     """Same as calling replay() once per condition, in one pass: each frame is read once,
     its corrupted copies are made in background threads (one FrameStore per thread), and
     every condition keeps its own tracker, scores and AUPRO accumulator. The model still
@@ -178,6 +216,9 @@ def replay_multi(pred, ev, data, conds, map_range=None, fps=30.0, workers=4, chu
     order = ev.sort_values(["sequence_id", "frame_index"])
     rows = [r for _, r in order.iterrows()]
     trackers, cur = None, None
+    nseq = order["sequence_id"].nunique()
+    prog = Progress(f"{tag} [{', '.join(_cname(c) for c in conds)}]", len(rows))
+    seq_no = 0
     with ThreadPoolExecutor(workers) as pool:
         nxt = [pool.submit(load, r) for r in rows[:chunk]]
         for start in range(0, len(rows), chunk):
@@ -197,6 +238,11 @@ def replay_multi(pred, ev, data, conds, map_range=None, fps=30.0, workers=4, chu
                         for _ in range(k)
                     ]
                     cur = seq
+                    seq_no += 1
+                    say(
+                        f"{tag}: sequence {seq_no}/{nseq} {seq} "
+                        f"({int((order['sequence_id'] == seq).sum())} frames)"
+                    )
                 labels.append(int(r["binary_label"]))
                 for i, x in enumerate(imgs):
                     p = pred.predict(x, f"{seq}/{fi:06d}")
@@ -204,6 +250,7 @@ def replay_multi(pred, ev, data, conds, map_range=None, fps=30.0, workers=4, chu
                     if accs[i] is not None and p.pixel_map is not None:
                         accs[i].update(np.clip(p.pixel_map, *map_range), d)
                     trackers[i].update(fi, _detections(p, x.shape, fi), p.timing_ms.get("total"))
+                prog.step()
     if trackers:
         for i, t in enumerate(trackers):
             events[i] += [e for e in t.close() if e.confirmed]
@@ -371,7 +418,14 @@ def main(argv=None):
     if a.one_pass_per_condition:
         results = None
     else:
-        results = replay_multi(pred, ev, a.data, conds, map_range, workers=a.io_workers)
+        say(
+            f"{a.model} {a.split}: {len(ev)} frames in {ev['sequence_id'].nunique()} sequences, "
+            f"conditions {[_cname(c) for c in conds]}, device {a.device}, "
+            f"image thr {pred.thr.image}, pixel thr {pred.thr.pixel}"
+        )
+        results = replay_multi(
+            pred, ev, a.data, conds, map_range, workers=a.io_workers, tag=f"{a.model} {a.split}"
+        )
         print(
             f"one pass over {len(ev)} frames x {len(conds)} conditions: {time.time() - t_all:.0f}s",
             flush=True,
