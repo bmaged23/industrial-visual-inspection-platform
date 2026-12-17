@@ -9,6 +9,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .cleaning import clean_defect_mask
+
 MASK_THRESHOLD = 128  # configs/data.yaml: some masks have grey edge pixels
 
 
@@ -18,9 +20,10 @@ class FrameStore:
     ``root`` is either the zip itself or the directory that contains ``TSfabrics/``.
     """
 
-    def __init__(self, root: str | Path, mask_threshold: int = MASK_THRESHOLD):
+    def __init__(self, root: str | Path, mask_threshold: int = MASK_THRESHOLD, clean: bool = True):
         self.root = Path(root)
         self.mask_threshold = mask_threshold
+        self.clean = clean  # data/cleaning.py rule 1 on defect masks
         self._is_zip = self.root.is_file()
         self._zip = zipfile.ZipFile(self.root) if self._is_zip else None
         self._pid = os.getpid()
@@ -61,9 +64,12 @@ class FrameStore:
     def sample(self, row) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(image, defect mask, cutline mask) for one manifest row."""
         img = self.image(row["image_path"])
+        defect = self.mask(row.get("defect_mask_path"), img.shape)
+        if self.clean:
+            defect = clean_defect_mask(defect)
         return (
             img,
-            self.mask(row.get("defect_mask_path"), img.shape),
+            defect,
             self.mask(row.get("cutline_mask_path"), img.shape),
         )
 

@@ -106,17 +106,13 @@ def build_manifest(archive):
 
 
 def attach_data():
-    """GPU/CPU training stages: use the zip and manifest saved by the data kernel."""
+    """Training/eval stages: the zip saved by the data kernel; the manifest is rebuilt from it
+    with the current code (cleaning rule included) and checked against the frozen split."""
     archive = find_input("TSfabrics.zip")
-    manifest = find_input("manifest.parquet")
     if archive is None:
         raise SystemExit("TSfabrics.zip not attached: add the vi-data kernel output as input")
     (REPO / "data").mkdir(exist_ok=True)
-    if manifest is not None:
-        shutil.copy(manifest, REPO / "data/manifest.parquet")
-        log(f"manifest from {manifest}")
-    else:
-        build_manifest(archive)
+    build_manifest(archive)
     return archive
 
 
@@ -240,12 +236,19 @@ def stage_eval():
     """CPU. Gather runs from the attached training kernels, evaluate on validation, and print
     every report so it can be read from the kernel log."""
     environment()
-    attach_data()
+    archive = attach_data()
     for d in sorted(glob.glob("/kaggle/input/**/vi/runs/*/seed*", recursive=True)):
         dest = REPO / "runs" / Path(d).parent.name / Path(d).name
         if not dest.exists():
-            shutil.copytree(d, dest, ignore=shutil.ignore_patterns("*.pt", "*.ckpt", "yolo_data"))
+            shutil.copytree(
+                d, dest, ignore=shutil.ignore_patterns("last.pt", "*.ckpt", "yolo_data")
+            )
             log(f"run {d}")
+    # Runs trained before the cleaning rule: re-score pixel metrics with cleaned masks.
+    for d in sorted((REPO / "runs").glob("unet/seed*")):
+        summ = json.loads((d / "summary.json").read_text())
+        if (d / "best.pt").exists() and not summ.get("cleaned_annotations"):
+            py("rescore", "--run", d, "--data", archive, check=False)
     thr = REPO / "configs/thresholds.yaml"
     for t in sorted(glob.glob("/kaggle/input/**/vi/configs/thresholds.yaml", recursive=True)):
         log(f"thresholds from {t}")

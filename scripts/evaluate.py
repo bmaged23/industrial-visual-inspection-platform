@@ -32,7 +32,8 @@ def main(argv=None):
     ap.add_argument("--bootstrap", type=int, default=2000)
     a = ap.parse_args(argv)
     gates = yaml.safe_load(Path(a.gates).read_text())
-    man = pd.read_parquet(a.manifest)[["image_path", "sequence_id", "split"]]
+    # Labels come from the current (cleaned) manifest, not from the training-time copy.
+    man = pd.read_parquet(a.manifest)[["image_path", "sequence_id", "split", "binary_label"]]
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     rows, cis = [], []
@@ -42,6 +43,7 @@ def main(argv=None):
             rows.append({"model": m, "status": "NOT RUN"})
             continue
         s = pd.read_parquet(d / "val_scores.parquet").merge(man, on="image_path")
+        s["label"] = s.pop("binary_label")
         if (s["split"] != "val").any():
             raise AssertionError(f"{m}: non-validation frames in val_scores")
         summ = json.loads((d / "summary.json").read_text())

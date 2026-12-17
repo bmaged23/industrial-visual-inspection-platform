@@ -245,6 +245,7 @@ def train(
         "best_epoch": state["best_epoch"],
         "epochs_run": state["epoch"],
         "pos_weight": pos_w,
+        "cleaned_annotations": getattr(store, "clean", False),
         "train_frames": len(train_set),
         "val_frames": len(val_set),
         "wall_time_s": time.time() - t0,
