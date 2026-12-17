@@ -1,0 +1,56 @@
+{
+  "masks": 3305,
+  "wrong_size": 0,
+  "empty_after_threshold": 0,
+  "masks_with_grey_pixels": 153,
+  "per_class": {
+    "color_deviation": {
+      "masks": 28,
+      "with_full_height_strip": 0,
+      "strip_and_other_region": 0,
+      "median_area_percent": 4.1
+    },
+    "distortion": {
+      "masks": 10,
+      "with_full_height_strip": 0,
+      "strip_and_other_region": 0,
+      "median_area_percent": 0.16
+    },
+    "dropped_stitch": {
+      "masks": 344,
+      "with_full_height_strip": 335,
+      "strip_and_other_region": 0,
+      "median_area_percent": 2.008
+    },
+    "fiber_lint": {
+      "masks": 67,
+      "with_full_height_strip": 0,
+      "strip_and_other_region": 0,
+      "median_area_percent": 1.187
+    },
+    "hole": {
+      "masks": 2778,
+      "with_full_height_strip": 11,
+      "strip_and_other_region": 11,
+      "median_area_percent": 0.181
+    },
+    "missed_stitch": {
+      "masks": 44,
+      "with_full_height_strip": 43,
+      "strip_and_other_region": 43,
+      "median_area_percent": 3.582
+    },
+    "normal": {
+      "masks": 10,
+      "with_full_height_strip": 10,
+      "strip_and_other_region": 0,
+      "median_area_percent": 3.75
+    },
+    "oil_stain": {
+      "masks": 24,
+      "with_full_height_strip": 2,
+      "strip_and_other_region": 0,
+      "median_area_percent": 1.415
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "source": "https://ndownloader.figshare.com/files/59998607",
+  "pixel_data_checked": false,
+  "frames": 93196,
+  "sequences": 22,
+  "condition_groups": 19,
+  "label_counts": {
+    "normal": 85954,
+    "normal_cutline": 3946,
+    "hole": 2778,
+    "dropped_stitch": 344,
+    "fiber_lint": 67,
+    "missed_stitch": 44,
+    "color_deviation": 28,
+    "oil_stain": 25,
+    "distortion": 10
+  },
+  "defect_masks": 3305,
+  "cutline_masks": 3946,
+  "sequences_with_defects": 10,
+  "contiguous_defect_runs": 269,
+  "frame_number_gaps": 0,
+  "byte_identical_frames": 0,
+  "label_mask_conflicts": [
+    "T1_S164_I192_1/000258 label=1 defect_mask=True",
+    "T1_S164_I192_1/000259 label=1 defect_mask=True",
+    "T1_S164_I192_1/000260 label=1 defect_mask=True",
+    "T1_S164_I192_1/000261 label=1 defect_mask=True",
+    "T1_S164_I192_1/000262 label=1 defect_mask=True",
+    "T1_S164_I192_1/000263 label=1 defect_mask=True",
+    "T1_S164_I192_1/000264 label=1 defect_mask=True",
+    "T1_S164_I192_1/000265 label=1 defect_mask=True",
+    "T1_S164_I192_1/000266 label=1 defect_mask=True",
+    "T1_S164_I192_1/000267 label=1 defect_mask=True",
+    "T2_S287_I185_1/000372 label=7 defect_mask=False"
+  ]
+}

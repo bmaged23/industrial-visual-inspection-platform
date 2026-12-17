@@ -1,0 +1,20 @@
+dataset:
+  name: TSFabrics
+  doi: 10.6084/m9.figshare.29573381.v1
+  url: https://ndownloader.figshare.com/files/59998607
+  archive: TSfabrics.zip
+  size_bytes: 9187191764
+  md5: 0ec5124111b17234b41f529983eb4e98
+  license: CC-BY-4.0
+  fps: 30
+  width: 800
+  height: 640
+
+# Mask PNGs are not all strictly 0/255; some have grey edge pixels.
+mask_threshold: 128
+
+split:
+  seed: 42
+  fractions: {train: 0.70, val: 0.15, test: 0.15}
+  # Minimum contiguous defect runs in the validation and test splits.
+  min_defect_runs: 10

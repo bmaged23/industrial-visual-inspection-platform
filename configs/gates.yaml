@@ -1,0 +1,21 @@
+# Spec v1.2 pages 6 and 10. Do not lower after the test split has been scored.
+selection_weights: {recall: 0.40, aupro: 0.30, precision: 0.20, speed: 0.10}
+target_fps: 30
+release:
+  event_recall_min: 0.95
+  aupro_5_min: 0.85
+  event_precision_min: 0.90
+  false_events_per_min_max: 1.0
+  throughput_fps_min: 30
+  p95_latency_ms_max: 50
+moderate_corruption:
+  event_recall_min: 0.90
+  recall_drop_max: 0.05
+  aupro_drop_max: 0.10
+  throughput_fps_min: 30
+optimized_vs_pytorch:
+  recall_drop_max: 0.01
+  aupro_drop_max: 0.02
+  precision_drop_max: 0.02
+# Spec page 5. Heuristic, not factory approved. Mask area as percent of frame.
+severity_percent: {medium: 0.1, critical: 0.5}
