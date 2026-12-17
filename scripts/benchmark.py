@@ -11,13 +11,14 @@ import pandas as pd
 
 from visioninspect.data.frames import FrameStore
 from visioninspect.export import benchmark, write
-from visioninspect.inference import OnnxBackend, Predictor, TorchBackend
+from visioninspect.inference import OnnxBackend, Predictor, TorchBackend, load_backend
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--model", required=True)
-    ap.add_argument("--checkpoint", required=True)
+    ap.add_argument("--checkpoint", help="checkpoint file (or give --run)")
+    ap.add_argument("--run", help="training run directory; picks the right backend")
     ap.add_argument("--onnx")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--data", required=True)
@@ -26,7 +27,13 @@ def main(argv=None):
     ap.add_argument("--frames", type=int, default=1000)
     ap.add_argument("--out", required=True, help="benchmark.json path")
     a = ap.parse_args(argv)
-    tb = TorchBackend(a.model, a.checkpoint, a.device)
+    if not (a.run or a.checkpoint):
+        ap.error("give --checkpoint or --run")
+    tb = (
+        load_backend(a.model, a.run, a.device)
+        if a.run
+        else TorchBackend(a.model, a.checkpoint, a.device)
+    )
     backend = OnnxBackend(a.model, a.onnx, tb.input_size) if a.onnx else tb
     pred = Predictor(backend, a.model)
     df = pd.read_parquet(a.manifest)

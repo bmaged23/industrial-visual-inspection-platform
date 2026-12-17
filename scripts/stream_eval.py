@@ -13,9 +13,9 @@ python scripts/stream_eval.py --model unet --run runs/unet/seed42 --data TSfabri
    frame AUROC/AP, AUPRO@5% (pixel models) and event recall/precision, plus the moderate gate
    check from configs/gates.yaml.
 
-Models without a native map (resnet18) get one whole-frame box per positive frame and are
-matched on time only (``temporal_only``). YOLO and EfficientAD are not supported by the
-shared Predictor yet and are skipped with a message. The test split is never read.
+ResNet-18 has no map or boxes: it gets one whole-frame box per positive frame and is matched
+on time only (``temporal_only``). YOLOv8n uses its own boxes (confidence >= the frozen image
+threshold) and has no map, so no AUPRO. The test split is never read.
 """
 
 import argparse
@@ -37,18 +37,13 @@ from visioninspect.evaluation.events import (
     match_events,
 )
 from visioninspect.events import Detection, EventTracker, TrackerConfig, candidate_gt_events
-from visioninspect.inference import Predictor, Thresholds, TorchBackend
+from visioninspect.inference import Predictor, Thresholds, load_backend
 from visioninspect.metrics.aupro import AUPROAccumulator
 from visioninspect.metrics.ranking import auroc, average_precision
 from visioninspect.robustness import LEVELS, Corruption, degradation_pp, moderate_gates
 
-SUPPORTED = {"resnet18", "unet", "padim", "patchcore"}
-CHECKPOINT = {
-    "resnet18": "best.pt",
-    "unet": "best.pt",
-    "padim": "model.pt",
-    "patchcore": "model.pt",
-}
+SUPPORTED = {"resnet18", "unet", "padim", "patchcore", "yolov8n", "efficient_ad"}
+NO_MAP = {"resnet18", "yolov8n"}
 
 
 def corruption_list(spec: str) -> list[Corruption]:
@@ -116,7 +111,7 @@ def replay(pred, val, store, corruption=None, map_range=None, fps=30.0):
                 acc.update(np.clip(p.pixel_map, *map_range), d)
             if p.image_label != 1:
                 dets = []
-            elif p.pixel_map is None:
+            elif p.pixel_map is None and not p.boxes:
                 dets = whole_frame(p, img.shape, fi)
             else:
                 dets = [
@@ -187,21 +182,21 @@ def main(argv=None):
         print(f"{a.model}: not supported by the shared Predictor yet, skipping")
         return
     run = Path(a.run)
-    ckpt = run / CHECKPOINT[a.model]
-    if not ckpt.exists():
-        raise SystemExit(f"missing checkpoint {ckpt}")
     man = pd.read_parquet(a.manifest)
     val = man[man["split"] == "val"]
     if a.max_sequences:
         val = val[val["sequence_id"].isin(sorted(val["sequence_id"].unique())[: a.max_sequences])]
     store = FrameStore(a.data)
-    backend = TorchBackend(a.model, ckpt, a.device)
+    try:
+        backend = load_backend(a.model, run, a.device)
+    except FileNotFoundError as e:
+        raise SystemExit(f"{a.model}: {e}") from e
     thr_path = Path(a.thresholds)
     t = load(thr_path, a.model) if thr_path.exists() else {}
     if t.get("image") is None:
         raise SystemExit(f"{a.model}: no frozen image threshold; run calibrate.py first")
     pred = Predictor(backend, a.model, Thresholds(t["image"], t.get("pixel")))
-    has_map = a.model != "resnet18"
+    has_map = a.model not in NO_MAP
     if has_map and a.calibrate_pixel:
         res = calibrate_pixel(pred, val, store, a.calibration_normals, a.seed)
         print("pixel calibration:", res)
@@ -232,7 +227,7 @@ def main(argv=None):
             "condition": "clean" if c is None else f"{c.name}:{c.level}",
             "frames": int(len(labels)),
             **frame_metrics(scores, labels, acc),
-            **event_metrics(events, gt, len(labels), not has_map),
+            **event_metrics(events, gt, len(labels), a.model == "resnet18"),
             "wall_s": round(time.time() - t0, 1),
         }
         rows.append(rec)
