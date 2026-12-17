@@ -1,0 +1,10 @@
+model: unet
+input_size: [640, 512]
+pretrained: true
+epochs: 50
+patience: 10
+batch_size: 8
+lr: 1.0e-4
+weight_decay: 1.0e-4
+select_metric: val_aupro_5  # pixel AUPRO@5% on validation
+num_workers: 4

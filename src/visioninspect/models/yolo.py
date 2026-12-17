@@ -1,0 +1,117 @@
+"""YOLOv8n defect detector through Ultralytics (spec page 3).
+
+Boxes are derived from 8-connected components of the true defect mask; cutline masks are
+never used as boxes, so cutline-only frames are background images. The image score is the
+maximum box confidence (0 when there is no box). Box-only detection has no native pixel
+map, so YOLO is a baseline in the weighted ranking (spec M4.3).
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pandas as pd
+import yaml
+
+from ..data.frames import FrameStore
+from ..localization import yolo_labels
+from ..metrics.ranking import auroc, average_precision
+from ..provenance import environment
+
+
+def export_yolo(
+    manifest: pd.DataFrame, store: FrameStore, root: Path, splits=("train", "val")
+) -> Path:
+    """Write images/<split>/*.png and labels/<split>/*.txt plus data.yaml. Test is excluded."""
+    for split in splits:
+        (root / "images" / split).mkdir(parents=True, exist_ok=True)
+        (root / "labels" / split).mkdir(parents=True, exist_ok=True)
+        for _, row in manifest[manifest["split"] == split].iterrows():
+            img, defect, _ = store.sample(row)
+            name = row["image_path"].replace("/", "__").rsplit(".", 1)[0]
+            cv2.imwrite(str(root / "images" / split / f"{name}.png"), img)
+            rows = yolo_labels(defect)
+            (root / "labels" / split / f"{name}.txt").write_text(
+                "".join(f"{c} {x:.6f} {y:.6f} {w:.6f} {h:.6f}\n" for c, x, y, w, h in rows)
+            )
+    data = {
+        "path": str(root.resolve()),
+        "train": "images/train",
+        "val": "images/val",
+        "names": {0: "defect"},
+    }
+    (root / "data.yaml").write_text(yaml.safe_dump(data))
+    return root / "data.yaml"
+
+
+def image_scores(model, paths, imgsz: int, conf: float = 0.001) -> np.ndarray:
+    out = []
+    for r in model.predict(
+        [str(p) for p in paths], imgsz=imgsz, conf=conf, verbose=False, stream=True
+    ):
+        c = r.boxes.conf.cpu().numpy() if r.boxes is not None and len(r.boxes) else []
+        out.append(float(np.max(c)) if len(c) else 0.0)
+    return np.array(out)
+
+
+def train_yolo(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=False) -> dict:
+    from ultralytics import YOLO
+
+    out = Path(out_dir).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    store = FrameStore(data_root)
+    data_yaml = export_yolo(manifest, store, out / "yolo_data")
+    imgsz = 64 if smoke else cfg.get("imgsz", 640)
+    model = YOLO(cfg.get("weights", "yolov8n.pt"))
+    t0 = time.time()
+    model.train(
+        data=str(data_yaml),
+        imgsz=imgsz,
+        epochs=1 if smoke else cfg.get("epochs", 50),
+        patience=cfg.get("patience", 10),
+        batch=4 if smoke else cfg.get("batch_size", 16),
+        seed=cfg.get("seed", 42),
+        deterministic=True,
+        project=str(out),
+        name="train",
+        exist_ok=True,
+        workers=0 if smoke else 4,
+        plots=not smoke,
+        verbose=False,
+        single_cls=True,
+    )
+    wall = time.time() - t0
+    best = out / "train" / "weights" / "best.pt"
+    val_metrics = YOLO(str(best)).val(
+        data=str(data_yaml), imgsz=imgsz, split="val", verbose=False, plots=False
+    )
+    val = manifest[manifest["split"] == "val"]
+    paths = [
+        out / "yolo_data" / "images" / "val" / (p.replace("/", "__").rsplit(".", 1)[0] + ".png")
+        for p in val["image_path"]
+    ]
+    s = image_scores(YOLO(str(best)), paths, imgsz)
+    y = val["binary_label"].to_numpy()
+    pd.DataFrame(
+        {"image_path": val["image_path"].to_numpy(), "label": y, "image_score": s}
+    ).to_parquet(out / "val_scores.parquet", index=False)
+    summary = {
+        "model": "yolov8n",
+        "best": str(best),
+        "wall_time_s": wall,
+        "box_map50": float(val_metrics.box.map50),
+        "box_map50_95": float(val_metrics.box.map),
+        "val_auroc": auroc(y, s),
+        "val_ap": average_precision(y, s),
+        "val_aupro_5": None,
+        "note": "box-only: no native pixel map, AUPRO not defined",
+        "environment": environment(),
+        "config": cfg,
+    }
+    (out / "summary.json").write_text(json.dumps(summary, indent=2, default=str))
+    store.close()
+    return summary

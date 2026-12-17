@@ -62,6 +62,13 @@ class Letterbox:
         out[y : y + h, x : x + w] = cv2.resize(img, (w, h), interpolation=interpolation)
         return out
 
+    def valid_mask(self) -> np.ndarray:
+        """True where the padded canvas holds image content (metrics exclude the rest)."""
+        x, y, w, h = self.inner
+        m = np.zeros((self.dst[1], self.dst[0]), bool)
+        m[y : y + h, x : x + w] = True
+        return m
+
     def invert_map(self, score: np.ndarray) -> np.ndarray:
         x, y, w, h = self.inner
         return cv2.resize(score[y : y + h, x : x + w], self.src, interpolation=cv2.INTER_LINEAR)
@@ -76,3 +83,22 @@ class Letterbox:
         x, y, w, h = self.inner
         sx, sy = self.src[0] / w, self.src[1] / h
         return (box[0] - x) * sx, (box[1] - y) * sy, (box[2] - x) * sx, (box[3] - y) * sy
+
+
+def boxes_from_mask(mask: np.ndarray) -> np.ndarray:
+    """x1, y1, x2, y2 boxes (x2, y2 exclusive) of 8-connected regions, shape (N, 4)."""
+    regs = regions_from_mask(mask)
+    return np.array(
+        [(x, y, x + w, y + h) for (x, y, w, h) in (r.box for r in regs)], float
+    ).reshape(-1, 4)
+
+
+def yolo_labels(
+    mask: np.ndarray, class_id: int = 0
+) -> list[tuple[int, float, float, float, float]]:
+    """YOLO rows (class, cx, cy, w, h normalised to [0, 1]) from defect mask components."""
+    h, w = mask.shape
+    return [
+        (class_id, (x1 + x2) / 2 / w, (y1 + y2) / 2 / h, (x2 - x1) / w, (y2 - y1) / h)
+        for x1, y1, x2, y2 in boxes_from_mask(mask)
+    ]

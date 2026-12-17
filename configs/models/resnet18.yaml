@@ -1,0 +1,11 @@
+# Spec page 3 starting defaults. Tune on validation only; record changes.
+model: resnet18
+input_size: [320, 256]   # width, height
+pretrained: true
+epochs: 30
+patience: 7
+batch_size: 32
+lr: 1.0e-4
+weight_decay: 1.0e-4
+select_metric: val_ap      # validation average precision
+num_workers: 4

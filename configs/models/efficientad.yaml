@@ -1,0 +1,5 @@
+model: efficient_ad
+model_size: small
+input_size: [256, 256]
+max_steps: 20000
+batch_size: 1

@@ -1,0 +1,6 @@
+model: padim
+backbone: resnet18
+layers: [layer1, layer2, layer3]
+n_features: 100
+input_size: [256, 256]
+max_train_frames: null

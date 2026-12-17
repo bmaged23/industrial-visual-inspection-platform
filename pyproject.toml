@@ -16,7 +16,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6", "httpx>=0.27"]
+train = ["torch>=2.4", "torchvision>=0.19"]
+yolo = ["ultralytics>=8.3"]
+anomaly = ["anomalib>=2.0"]
+export = ["onnx>=1.16", "onnxruntime>=1.18"]
+serve = ["fastapi>=0.115", "uvicorn>=0.30", "prometheus-client>=0.20", "python-multipart>=0.0.9"]
+track = ["mlflow>=2.16"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/visioninspect"]
