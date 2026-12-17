@@ -1,0 +1,158 @@
+"""Unified inference behind the shared model contract, with PyTorch or ONNX Runtime backends.
+
+``Predictor.predict(gray)`` takes an original 800 x 640 uint8 frame and returns a
+``Prediction`` with the raw image score, optional continuous map and mask in original
+coordinates, boxes and per-stage timings. Thresholds come from ``configs/thresholds.yaml``
+(frozen on validation); with no threshold the label and mask stay ``None``.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from .data.loaders import IMAGENET_MEAN, IMAGENET_STD
+from .localization import Letterbox
+from .models.contract import Prediction
+from .postprocess import PostprocessConfig, localize
+
+PIXEL_MODELS = {"unet", "padim", "patchcore", "efficient_ad"}
+
+
+def preprocess(gray: np.ndarray, size: tuple[int, int]) -> tuple[np.ndarray, Letterbox]:
+    lb = Letterbox((gray.shape[1], gray.shape[0]), size)
+    x = lb.apply(gray).astype(np.float32) / 255.0
+    x = np.repeat(x[None], 3, 0)
+    x = (x - np.array(IMAGENET_MEAN, np.float32)[:, None, None]) / np.array(
+        IMAGENET_STD, np.float32
+    )[:, None, None]
+    return x[None].astype(np.float32), lb
+
+
+@dataclass
+class Thresholds:
+    image: float | None = None
+    pixel: float | None = None
+
+
+class TorchBackend:
+    name = "pytorch"
+
+    def __init__(self, model_name: str, checkpoint: str | Path, device: str = "cpu"):
+        import torch
+
+        self.torch = torch
+        self.device = torch.device(device)
+        self.model_name = model_name
+        if model_name in {"padim", "patchcore"}:
+            from .models.anomaly import load_anomaly
+
+            self.model, ck = load_anomaly(checkpoint, self.device)
+            self.input_size = tuple(ck.get("input_size", (256, 256)))
+        else:
+            from .training import TrainConfig, build_model
+
+            ck = torch.load(checkpoint, map_location=self.device, weights_only=False)
+            cfg = TrainConfig.from_dict({**ck["config"], "pretrained": False})
+            self.model = build_model(cfg).to(self.device).eval()
+            self.model.load_state_dict(ck["model"])
+            self.input_size = tuple(cfg.input_size)
+
+    def __call__(self, x: np.ndarray):
+        t = self.torch.from_numpy(x).to(self.device)
+        with self.torch.no_grad():
+            out = self.model(t)
+            if self.device.type == "cuda":
+                self.torch.cuda.synchronize()
+        if self.model_name == "resnet18":
+            return float(self.torch.sigmoid(out).flatten()[0]), None
+        if self.model_name == "unet":
+            prob = self.torch.sigmoid(out)[0, 0].cpu().numpy()
+            return None, prob
+        s, maps = out
+        return float(s[0]), maps[0].cpu().numpy()
+
+
+class OnnxBackend:
+    name = "onnxruntime"
+
+    def __init__(self, model_name: str, path: str | Path, input_size, providers=None):
+        import onnxruntime as ort
+
+        self.model_name = model_name
+        self.sess = ort.InferenceSession(str(path), providers=providers or ["CPUExecutionProvider"])
+        self.inp = self.sess.get_inputs()[0].name
+        self.input_size = tuple(input_size)
+
+    def __call__(self, x):
+        outs = self.sess.run(None, {self.inp: x})
+        if self.model_name == "resnet18":
+            return float(1 / (1 + np.exp(-outs[0].ravel()[0]))), None
+        if self.model_name == "unet":
+            return None, 1 / (1 + np.exp(-outs[0][0, 0]))
+        return float(outs[0].ravel()[0]), outs[1][0]
+
+
+class Predictor:
+    def __init__(
+        self,
+        backend,
+        model_version: str,
+        thresholds: Thresholds | None = None,
+        post: dict | None = None,
+    ):
+        self.backend = backend
+        self.model_version = model_version
+        self.thr = thresholds or Thresholds()
+        self.post = post or {}
+
+    def predict(self, gray: np.ndarray, frame_id: str = "") -> Prediction:
+        t0 = time.perf_counter()
+        x, lb = preprocess(gray, self.backend.input_size)
+        t1 = time.perf_counter()
+        score, pmap = self.backend(x)
+        t2 = time.perf_counter()
+        name = self.backend.model_name
+        full = None
+        loc = None
+        if pmap is not None:
+            full = lb.invert_map(pmap.astype(np.float32))  # padding removed here
+            if score is None:  # U-Net: image score = max valid pixel probability
+                score = float(full.max())
+            if self.thr.pixel is not None:
+                loc = localize(full, PostprocessConfig(self.thr.pixel, **self.post))
+        t3 = time.perf_counter()
+        label = None if self.thr.image is None else int(score >= self.thr.image)
+        boxes = []
+        if loc is not None:
+            boxes = [
+                {
+                    "x1": r.box[0],
+                    "y1": r.box[1],
+                    "x2": r.box[0] + r.box[2],
+                    "y2": r.box[1] + r.box[3],
+                    "area_percent": r.area_percent,
+                    "severity": r.severity,
+                    "source": "mask",
+                }
+                for r in loc.regions
+            ]
+        return Prediction(
+            model_version=self.model_version,
+            frame_id=frame_id,
+            image_score=float(score),
+            image_label=label,
+            score_is_probability=name in {"resnet18", "unet"},
+            pixel_map=full,
+            binary_mask=None if loc is None else loc.mask,
+            boxes=boxes,
+            timing_ms={
+                "preprocess": 1e3 * (t1 - t0),
+                "model": 1e3 * (t2 - t1),
+                "postprocess": 1e3 * (t3 - t2),
+                "total": 1e3 * (t3 - t0),
+            },
+        )

@@ -1,0 +1,145 @@
+"""End-to-end on synthetic data: train -> inference -> ONNX parity -> video -> API."""
+
+import threading
+import time
+
+import cv2
+import pytest
+
+torch = pytest.importorskip("torch")
+
+from visioninspect.data.frames import FrameStore  # noqa: E402
+from visioninspect.inference import Predictor, Thresholds, TorchBackend  # noqa: E402
+from visioninspect.training import TrainConfig, train  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def unet_ckpt(synth, tmp_path_factory):
+    archive, df = synth
+    out = tmp_path_factory.mktemp("unet")
+    cfg = TrainConfig(
+        model="unet",
+        input_size=(64, 64),
+        epochs=1,
+        patience=1,
+        batch_size=8,
+        lr=1e-3,
+        pretrained=False,
+        num_workers=0,
+    )
+    s = train(cfg, df, archive, out, log=lambda *_: None)
+    assert (out / "best.pt").exists() and s["epochs_run"] == 1
+    return out / "best.pt"
+
+
+def test_resume_continues_training(synth, tmp_path):
+    archive, df = synth
+    cfg = TrainConfig(
+        model="resnet18",
+        input_size=(64, 64),
+        epochs=1,
+        patience=5,
+        batch_size=16,
+        lr=1e-3,
+        pretrained=False,
+        num_workers=0,
+    )
+    train(cfg, df, archive, tmp_path, log=lambda *_: None)
+    cfg.epochs = 2
+    s = train(cfg, df, archive, tmp_path, resume=True, log=lambda *_: None)
+    assert s["epochs_run"] == 2 and len(s["history"]) == 2
+
+
+def test_predictor_contract(synth, unet_ckpt):
+    archive, df = synth
+    p = Predictor(TorchBackend("unet", unet_ckpt), "unet-test", Thresholds(0.5, 0.5))
+    img = FrameStore(archive).image(df.iloc[0]["image_path"])
+    out = p.predict(img, "f0")
+    assert out.pixel_map.shape == img.shape and out.score_is_probability
+    assert out.image_label in (0, 1) and {"model", "total"} <= set(out.timing_ms)
+    assert out.to_json()["pixel_map"]["shape"] == [64, 80]
+
+
+def test_onnx_export_parity(synth, unet_ckpt, tmp_path):
+    pytest.importorskip("onnxruntime")
+    from visioninspect.export import export_onnx, parity
+    from visioninspect.inference import OnnxBackend
+
+    archive, df = synth
+    tb = TorchBackend("unet", unet_ckpt)
+    rec = export_onnx("unet", tb, tmp_path / "u.onnx")
+    assert rec["status"] == "ok", rec.get("error")
+    ob = OnnxBackend("unet", rec["path"], tb.input_size)
+    st = FrameStore(archive)
+    r = parity(tb, ob, [st.image(x) for x in df["image_path"].head(4)])
+    assert r["max_map_abs_diff"] < 1e-3
+
+
+def test_video_pipeline_writes_mp4_and_events(synth, unet_ckpt, tmp_path):
+    from visioninspect.video import run, sequence_frames
+
+    archive, df = synth
+    p = Predictor(TorchBackend("unet", unet_ckpt), "unet-test", Thresholds(0.0, 0.5))
+    seq = df["sequence_id"].iloc[0]
+    stats, _ = run(
+        sequence_frames(df, FrameStore(archive), seq),
+        p,
+        seq,
+        tmp_path / "o.mp4",
+        tmp_path / "e.jsonl",
+    )
+    assert stats["frames_processed"] == 40 and stats["frames_dropped"] == 0
+    cap = cv2.VideoCapture(str(tmp_path / "o.mp4"))
+    assert cap.isOpened() and int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) == 40
+
+
+def test_api_endpoints(synth, unet_ckpt):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from visioninspect.api.app import create_app
+
+    c = TestClient(create_app(load_from_env=False))
+    assert c.get("/health").json() == {"status": "ok"}
+    assert c.get("/ready").status_code == 503
+    assert c.post("/predict", files={"file": ("a.png", b"x", "image/png")}).status_code == 503
+    archive, df = synth
+    p = Predictor(TorchBackend("unet", unet_ckpt), "unet-test", Thresholds(0.0, 0.5))
+    c = TestClient(create_app(p))
+    assert c.get("/ready").json() == {"ready": True}
+    assert c.get("/version").json()["model_version"] == "unet-test"
+    img = FrameStore(archive).image(df.iloc[0]["image_path"])
+    png = cv2.imencode(".png", img)[1].tobytes()
+    r = c.post("/predict", files={"file": ("a.png", png, "image/png")})
+    assert r.status_code == 200 and r.json()["model_version"] == "unet-test"
+    assert c.post("/predict", files={"file": ("a.txt", b"x", "text/plain")}).status_code == 415
+    bad = c.post("/predict", files={"file": ("a.png", b"notanimage", "image/png")})
+    assert bad.status_code == 400
+    assert c.get("/events").status_code == 200
+    assert c.get("/events?limit=0").status_code == 422
+    assert "vi_requests_total" in c.get("/metrics").text
+
+
+def test_worker_backpressure_and_degraded_state():
+    from visioninspect.api.worker import FrameWorker
+
+    gate = threading.Event()
+    w = FrameWorker(lambda item: gate.wait(), maxsize=2).start()
+    accepted = [w.submit(i) for i in range(10)]
+    assert sum(accepted) <= 3 and w.state.dropped >= 7  # bounded, counted, never silent
+    gate.set()
+
+    def boom(_):
+        raise RuntimeError("model crashed")
+
+    w2 = FrameWorker(boom, error_limit=2).start()
+    w2.submit(1)
+    w2.submit(2)
+    time.sleep(0.6)
+    assert w2.state.status == "degraded" and "crashed" in w2.state.reason
+    w2.handle = lambda _: None
+    w2.submit(3)
+    time.sleep(0.6)
+    assert w2.state.status == "ok"
+    w.stop()
+    w2.stop()

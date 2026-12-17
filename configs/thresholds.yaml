@@ -1,0 +1,3 @@
+# Frozen decision thresholds per model, calibrated on validation only (spec M2.3).
+# Written by scripts/calibrate.py. Empty until real validation runs exist.
+models: {}

@@ -2993,6 +2993,8 @@ dependencies = [
     { name = "pandas" },
     { name = "pyarrow" },
     { name = "pyyaml" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 
 [package.optional-dependencies]
@@ -3042,6 +3044,7 @@ requires-dist = [
     { name = "python-multipart", marker = "extra == 'serve'", specifier = ">=0.0.9" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
+    { name = "scipy", specifier = ">=1.11" },
     { name = "torch", marker = "extra == 'train'", specifier = ">=2.4" },
     { name = "torchvision", marker = "extra == 'train'", specifier = ">=0.19" },
     { name = "ultralytics", marker = "extra == 'yolo'", specifier = ">=8.3" },
