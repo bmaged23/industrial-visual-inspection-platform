@@ -153,7 +153,7 @@ def stage_data():
     dry_run(archive)
 
 
-def dry_run(archive):
+def dry_run(archive, models=("resnet18", "unet", "yolov8n", "padim", "patchcore", "efficientad")):
     """Every model on a few hundred real frames, CPU, outputs kept apart from real runs."""
     import pandas as pd
     import yaml
@@ -172,9 +172,9 @@ def dry_run(archive):
     cfgdir = SCRATCH / "dry_cfg"
     cfgdir.mkdir(parents=True, exist_ok=True)
     results = {}
-    for model in ("resnet18", "unet", "yolov8n", "padim", "patchcore", "efficientad"):
+    for model in models:
         cfg = yaml.safe_load((REPO / f"configs/models/{model}.yaml").read_text())
-        cfg.update(epochs=1, max_steps=30, num_workers=2)
+        cfg.update(epochs=1, max_steps=30, num_workers=2, quantile_frames=50)
         cfg.pop("max_val_frames", None)
         if "max_train_frames" in cfg:
             cfg["max_train_frames"] = None if model in ("resnet18", "unet") else 100
@@ -228,8 +228,50 @@ def stage_gpu_anom():
     if not environment()["cuda"]:
         raise SystemExit("no GPU: refusing to run GPU stage on CPU")
     archive = attach_data()
-    for model in ("patchcore", "efficientad"):
+    for model in os.environ.get("VI_MODELS", "patchcore,efficientad").split(","):
         train(model, archive, check=False)
+
+
+def per_sequence_report():
+    """Diagnostic: frame AUROC within each validation sequence that has defects, and the mean
+    score of normal frames per sequence (exposes condition shifts between sequences)."""
+    import pandas as pd
+
+    sys.path.insert(0, str(REPO / "src"))
+    from visioninspect.metrics.ranking import auroc
+
+    man = pd.read_parquet(REPO / "data/manifest.parquet")[
+        ["image_path", "sequence_id", "binary_label", "cutline_mask_path"]
+    ]
+    rows = []
+    for f in sorted((REPO / "runs").glob("*/seed*/val_scores.parquet")):
+        s = pd.read_parquet(f).drop(columns="label").merge(man, on="image_path")
+        for seq, g in s.groupby("sequence_id"):
+            n = g[g.binary_label == 0]
+            rows.append(
+                {
+                    "model": f.parent.parent.name,
+                    "sequence": seq,
+                    "frames": len(g),
+                    "defects": int(g.binary_label.sum()),
+                    "auroc": auroc(g.binary_label, g.image_score)
+                    if 0 < g.binary_label.sum() < len(g)
+                    else None,
+                    "normal_mean": float(n.image_score.mean()),
+                    "normal_cutline_mean": float(n[n.cutline_mask_path.notna()].image_score.mean()),
+                    "defect_mean": float(g[g.binary_label == 1].image_score.mean()),
+                }
+            )
+    out = REPO / "reports/metrics/per_sequence.csv"
+    pd.DataFrame(rows).to_csv(out, index=False)
+
+
+def stage_dry_effad():
+    """CPU. Real-data dry run of EfficientAD only (before spending GPU on a rerun)."""
+    pip_install("anomalib>=2.0")
+    environment()
+    archive = attach_data()
+    dry_run(archive, models=("efficientad",))
 
 
 def stage_eval():
@@ -239,11 +281,15 @@ def stage_eval():
     archive = attach_data()
     for d in sorted(glob.glob("/kaggle/input/**/vi/runs/*/seed*", recursive=True)):
         dest = REPO / "runs" / Path(d).parent.name / Path(d).name
-        if not dest.exists():
+        usable = (Path(d) / "summary.json").exists() or (Path(d) / "train/weights/best.pt").exists()
+        if usable and not dest.exists():
             shutil.copytree(
                 d, dest, ignore=shutil.ignore_patterns("last.pt", "*.ckpt", "yolo_data")
             )
             log(f"run {d}")
+    for d in sorted((REPO / "runs").glob("yolov8n/seed*")):
+        if (d / "train/weights/best.pt").exists() and not (d / "val_scores.parquet").exists():
+            py("finish_yolo", "--run", d, "--data", archive, check=False)
     # Runs trained before the cleaning rule: re-score pixel metrics with cleaned masks.
     for d in sorted((REPO / "runs").glob("unet/seed*")):
         summ = json.loads((d / "summary.json").read_text())
@@ -254,7 +300,11 @@ def stage_eval():
         log(f"thresholds from {t}")
     for d in sorted((REPO / "runs").glob("*/seed*")):
         calibrate(d.parent.name)
-    py("evaluate", "--seed", SEED)
+    py("evaluate", "--seed", SEED, check=False)
+    try:
+        per_sequence_report()
+    except Exception as e:  # diagnostic only; never block the report printout
+        log(f"per-sequence report failed: {e!r}")
     files = sorted((REPO / "reports/metrics").glob("*")) + [thr]
     files += sorted((REPO / "runs").glob("*/seed*/summary.json"))
     files += sorted((REPO / "runs").glob("*/seed*/train/results.csv"))

@@ -62,13 +62,14 @@ def export_yolo(
     return root / "data.yaml"
 
 
-def image_scores(model, paths, imgsz: int, conf: float = 0.001) -> np.ndarray:
+def image_scores(model, paths, imgsz: int, conf: float = 0.001, chunk: int = 256) -> np.ndarray:
+    """Max box confidence per image, predicted in chunks to keep host memory bounded."""
     out = []
-    for r in model.predict(
-        [str(p) for p in paths], imgsz=imgsz, conf=conf, verbose=False, stream=True
-    ):
-        c = r.boxes.conf.cpu().numpy() if r.boxes is not None and len(r.boxes) else []
-        out.append(float(np.max(c)) if len(c) else 0.0)
+    paths = [str(p) for p in paths]
+    for i in range(0, len(paths), chunk):
+        for r in model.predict(paths[i : i + chunk], imgsz=imgsz, conf=conf, verbose=False):
+            c = r.boxes.conf.cpu().numpy() if r.boxes is not None and len(r.boxes) else []
+            out.append(float(np.max(c)) if len(c) else 0.0)
     return np.array(out)
 
 
@@ -102,9 +103,38 @@ def train_yolo(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=Fals
         single_cls=True,
     )
     wall = time.time() - t0
+    summary = score_yolo(cfg, manifest, store, out, scratch, imgsz)
+    summary.update(wall_time_s=wall, train_frames=int((train_manifest["split"] == "train").sum()))
+    (out / "summary.json").write_text(json.dumps(summary, indent=2, default=str))
+    store.close()
+    return summary
+
+
+def score_yolo(cfg, manifest, store, out: Path, scratch: Path, imgsz: int, export=False) -> dict:
+    """Validation box metrics and frame scores of ``out/train/weights/best.pt``.
+
+    ``export=True`` re-exports the validation frames first (used when a GPU session ended
+    after training but before scoring, so scoring can finish on a CPU kernel).
+    """
+    from ultralytics import YOLO
+
+    if export:
+        data_yaml = export_yolo(manifest, store, scratch, splits=("val",))
+        d = yaml.safe_load(data_yaml.read_text())
+        d["train"] = d["val"]  # ultralytics requires the key; nothing is trained here
+        data_yaml.write_text(yaml.safe_dump(d))
+    else:
+        data_yaml = scratch / "data.yaml"
     best = out / "train" / "weights" / "best.pt"
+    workers = 2
     val_metrics = YOLO(str(best)).val(
-        data=str(data_yaml), imgsz=imgsz, split="val", verbose=False, plots=False
+        data=str(data_yaml),
+        imgsz=imgsz,
+        split="val",
+        batch=16,
+        workers=workers,
+        verbose=False,
+        plots=False,
     )
     val = manifest[manifest["split"] == "val"]
     paths = [
@@ -116,11 +146,9 @@ def train_yolo(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=Fals
     pd.DataFrame(
         {"image_path": val["image_path"].to_numpy(), "label": y, "image_score": s}
     ).to_parquet(out / "val_scores.parquet", index=False)
-    summary = {
+    return {
         "model": "yolov8n",
         "best": str(best),
-        "wall_time_s": wall,
-        "train_frames": int((train_manifest["split"] == "train").sum()),
         "box_map50": float(val_metrics.box.map50),
         "box_map50_95": float(val_metrics.box.map),
         "val_auroc": auroc(y, s),
@@ -130,6 +158,3 @@ def train_yolo(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=Fals
         "environment": environment(),
         "config": cfg,
     }
-    (out / "summary.json").write_text(json.dumps(summary, indent=2, default=str))
-    store.close()
-    return summary

@@ -34,14 +34,26 @@ from ..metrics.ranking import auroc, average_precision
 from ..provenance import environment
 
 
-def materialise(manifest, store: FrameStore, work: Path, size, max_train=None, seed=42):
+def materialise(
+    manifest, store: FrameStore, work: Path, size, max_train=None, seed=42, n_quantile=1000
+):
     work.mkdir(parents=True, exist_ok=True)
     fit = (
         stratified_normal_sample(manifest, max_train, seed) if max_train else normal_only(manifest)
     )
     assert fit["binary_label"].sum() == 0
+    # EfficientAD's map-normalisation quantiles need normal images Anomalib calls "validation".
+    # They come from training normals not used for fitting, never from our validation split
+    # (whose 13k frames also exhausted GPU memory when Anomalib collected their maps).
+    rest = normal_only(manifest).drop(fit.index, errors="ignore")
+    if rest.empty:  # tiny fixtures fit on every normal frame; reuse some of them
+        rest = fit
+    quant = rest.sample(min(n_quantile, len(rest)), random_state=seed)
     val = manifest[manifest["split"] == "val"]
-    dirs = {k: work / k for k in ("train_normal", "val_normal", "val_abnormal", "val_masks")}
+    dirs = {
+        k: work / k
+        for k in ("train_normal", "quantile_normal", "val_normal", "val_abnormal", "val_masks")
+    }
     for d in dirs.values():
         d.mkdir(exist_ok=True)
     names = []
@@ -58,6 +70,8 @@ def materialise(manifest, store: FrameStore, work: Path, size, max_train=None, s
 
     for _, r in fit.iterrows():
         put(r, "train_normal")
+    for _, r in quant.iterrows():
+        put(r, "quantile_normal")
     for _, r in val.iterrows():
         kind = "val_abnormal" if r["binary_label"] else "val_normal"
         name, valid = put(r, kind)
@@ -75,7 +89,7 @@ def _fake_imagenet(work: Path, src: Path) -> Path:
 
 
 def train_anomalib(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=False) -> dict:
-    from anomalib.data import Folder
+    from anomalib.data import Folder, PredictDataset
     from anomalib.engine import Engine
     from anomalib.models import EfficientAd
 
@@ -84,7 +98,13 @@ def train_anomalib(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=
     size = (64, 64) if smoke else tuple(cfg.get("input_size", (256, 256)))
     store = FrameStore(data_root)
     fit, val, names = materialise(
-        manifest, store, work, size, cfg.get("max_train_frames"), cfg.get("seed", 42)
+        manifest,
+        store,
+        work,
+        size,
+        cfg.get("max_train_frames"),
+        cfg.get("seed", 42),
+        8 if smoke else cfg.get("quantile_frames", 1000),
     )
     imagenet = (
         _fake_imagenet(work, work / "train_normal")
@@ -95,17 +115,21 @@ def train_anomalib(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=
         name="tsfabrics",
         root=work,
         normal_dir="train_normal",
-        abnormal_dir="val_abnormal",
-        normal_test_dir="val_normal",
-        mask_dir="val_masks",
+        normal_test_dir="quantile_normal",
         train_batch_size=1,
         eval_batch_size=8,
         num_workers=0 if smoke else 4,
         val_split_mode="same_as_test",
         seed=cfg.get("seed", 42),
     )
+    # Raw scores: no Anomalib evaluator (its "test" set is normal-only) and no post-processor
+    # (min-max normalisation would clip and tie the highest scores). Thresholds are ours.
     model = EfficientAd(
-        imagenet_dir=imagenet, model_size=cfg.get("model_size", "small"), visualizer=False
+        imagenet_dir=imagenet,
+        model_size=cfg.get("model_size", "small"),
+        visualizer=False,
+        evaluator=False,
+        post_processor=False,
     )
     steps = 20 if smoke else cfg.get("max_steps", 20000)
     engine = Engine(
@@ -118,7 +142,14 @@ def train_anomalib(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=
     t0 = time.time()
     engine.fit(model=model, datamodule=dm)
     fit_s = time.time() - t0
-    preds = engine.predict(model=model, datamodule=dm, return_predictions=True)
+    preds = []
+    for kind in ("val_normal", "val_abnormal"):
+        if any((work / kind).iterdir()):
+            preds += engine.predict(
+                model=model,
+                dataset=PredictDataset(work / kind, image_size=size[::-1]),
+                return_predictions=True,
+            )
 
     by_name, scores = {}, {}
     for batch in preds:
@@ -164,7 +195,7 @@ def train_anomalib(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=
         "val_ap": average_precision(y, s),
         "val_aupro_5": a5,
         "val_aupro_30": a30,
-        "note": "anomalib pred_score is normalised by its post-processor; not a probability",
+        "note": "raw EfficientAD pred_score (no Anomalib post-processor); not a probability",
         "checkpoint_dir": str(out / "anomalib"),
         "environment": environment(),
         "config": cfg,
