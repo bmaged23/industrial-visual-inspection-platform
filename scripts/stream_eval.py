@@ -134,6 +134,82 @@ def replay(pred, val, store, corruption=None, map_range=None, fps=30.0):
     return np.array(scores), np.array(labels), acc, events
 
 
+def _detections(p, img_shape, fi):
+    if p.image_label != 1:
+        return []
+    if p.pixel_map is None and not p.boxes:
+        return whole_frame(p, img_shape, fi)
+    return [
+        Detection(
+            fi,
+            (b["x1"], b["y1"], b["x2"], b["y2"]),
+            p.image_score,
+            b["severity"],
+            b.get("area_percent"),
+        )
+        for b in p.boxes
+    ]
+
+
+def replay_multi(pred, ev, data, conds, map_range=None, fps=30.0, workers=4, chunk=32):
+    """Same as calling replay() once per condition, in one pass: each frame is read once,
+    its corrupted copies are made in background threads (one FrameStore per thread), and
+    every condition keeps its own tracker, scores and AUPRO accumulator. The model still
+    sees one frame at a time, in sequence order, so every prediction is the one replay()
+    makes. Returns one (scores, labels, acc, events) per condition, in order."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    local = threading.local()
+
+    def load(r):
+        if not hasattr(local, "store"):
+            local.store = FrameStore(data)
+        img, d, _ = local.store.sample(r)
+        seq, fi = r["sequence_id"], int(r["frame_index"])
+        return img, d, [img if c is None else c.apply(img, seq, fi) for c in conds]
+
+    k = len(conds)
+    scores = [[] for _ in range(k)]
+    labels = []
+    accs = [AUPROAccumulator(*map_range, 4096) if map_range else None for _ in range(k)]
+    events = [[] for _ in range(k)]
+    order = ev.sort_values(["sequence_id", "frame_index"])
+    rows = [r for _, r in order.iterrows()]
+    trackers, cur = None, None
+    with ThreadPoolExecutor(workers) as pool:
+        nxt = [pool.submit(load, r) for r in rows[:chunk]]
+        for start in range(0, len(rows), chunk):
+            futs = nxt
+            nxt = [pool.submit(load, r) for r in rows[start + chunk : start + 2 * chunk]]
+            for r, f in zip(rows[start : start + chunk], futs, strict=True):
+                img, d, imgs = f.result()
+                seq, fi = r["sequence_id"], int(r["frame_index"])
+                if seq != cur:
+                    if trackers:
+                        for i, t in enumerate(trackers):
+                            events[i] += [e for e in t.close() if e.confirmed]
+                    trackers = [
+                        EventTracker(
+                            seq, pred.model_version, pred.backend.name, TrackerConfig(fps=fps)
+                        )
+                        for _ in range(k)
+                    ]
+                    cur = seq
+                labels.append(int(r["binary_label"]))
+                for i, x in enumerate(imgs):
+                    p = pred.predict(x, f"{seq}/{fi:06d}")
+                    scores[i].append(p.image_score)
+                    if accs[i] is not None and p.pixel_map is not None:
+                        accs[i].update(np.clip(p.pixel_map, *map_range), d)
+                    trackers[i].update(fi, _detections(p, x.shape, fi), p.timing_ms.get("total"))
+    if trackers:
+        for i, t in enumerate(trackers):
+            events[i] += [e for e in t.close() if e.confirmed]
+    lab = np.array(labels)
+    return [(np.array(scores[i]), lab, accs[i], events[i]) for i in range(k)]
+
+
 def event_metrics(events, gt, frames, temporal_only):
     pred = [
         {"sequence_id": e.sequence_id, "frame_boxes": {int(k): v for k, v in e.frame_boxes.items()}}
@@ -209,6 +285,8 @@ def main(argv=None):
     ap.add_argument("--max-sequences", type=int, help="debug: only the first N sequences")
     ap.add_argument("--max-frames", type=int, help="debug: only the first N frames per sequence")
     ap.add_argument("--split", default="val", choices=["val", "test"])
+    ap.add_argument("--io-workers", type=int, default=4, help="threads reading/corrupting frames")
+    ap.add_argument("--one-pass-per-condition", action="store_true", help="old path (slower)")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--seed", type=int, default=42)
     a = ap.parse_args(argv)
@@ -270,9 +348,21 @@ def main(argv=None):
 
     rows = []
     conds = [None] + corruption_list(a.corruptions)
-    for c in conds:
+    t_all = time.time()
+    if a.one_pass_per_condition:
+        results = None
+    else:
+        results = replay_multi(pred, ev, a.data, conds, map_range, workers=a.io_workers)
+        print(
+            f"one pass over {len(ev)} frames x {len(conds)} conditions: {time.time() - t_all:.0f}s",
+            flush=True,
+        )
+    for ci, c in enumerate(conds):
         t0 = time.time()
-        scores, labels, acc, events = replay(pred, ev, store, c, map_range)
+        if results is None:
+            scores, labels, acc, events = replay(pred, ev, store, c, map_range)
+        else:
+            scores, labels, acc, events = results[ci]
         rec = {
             "split": a.split,
             "condition": "clean" if c is None else f"{c.name}:{c.level}",

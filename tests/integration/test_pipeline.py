@@ -234,3 +234,32 @@ def test_stream_eval_test_split_uses_frozen_thresholds(synth, unet_ckpt, tmp_pat
     assert set(rob["split"]) == {"test"}
     assert not (run / "event_metrics.json").exists()
     assert len(pd.read_parquet(run / "test_scores.parquet")) == m["frames"]
+
+
+def test_stream_eval_one_pass_matches_per_condition_replay(synth, unet_ckpt, tmp_path):
+    import importlib.util
+    import shutil
+
+    import numpy as np
+
+    from visioninspect.data.frames import FrameStore
+    from visioninspect.inference import Predictor, Thresholds, load_backend
+    from visioninspect.robustness import Corruption
+
+    archive, df = synth
+    spec = importlib.util.spec_from_file_location("stream_eval", "scripts/stream_eval.py")
+    se = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(se)
+    run = tmp_path / "unet"
+    run.mkdir()
+    shutil.copy(unet_ckpt, run / "best.pt")
+    pred = Predictor(load_backend("unet", run), "unet", Thresholds(0.0, 0.5))
+    conds = [None, Corruption("contrast", "moderate"), Corruption("motion_blur", "mild")]
+    store = FrameStore(archive)
+    multi = se.replay_multi(pred, df, archive, conds, (0.0, 1.0), workers=3, chunk=5)
+    for c, (s, lab, acc, ev) in zip(conds, multi, strict=True):
+        s0, lab0, acc0, ev0 = se.replay(pred, df, store, c, (0.0, 1.0))
+        assert np.array_equal(s, s0) and np.array_equal(lab, lab0)
+        assert np.array_equal(acc.normal, acc0.normal) and np.array_equal(acc.region, acc0.region)
+        key = lambda es: [(e.sequence_id, sorted(e.frame_boxes.items())) for e in es]  # noqa: E731
+        assert key(ev) == key(ev0)
