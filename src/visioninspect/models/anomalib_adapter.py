@@ -18,6 +18,7 @@ implementation.
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -79,7 +80,7 @@ def train_anomalib(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=
     from anomalib.models import EfficientAd
 
     out = Path(out_dir)
-    work = out / "folder"
+    work = Path(os.environ.get("VI_SCRATCH", out)) / "efficientad_folder"
     size = (64, 64) if smoke else tuple(cfg.get("input_size", (256, 256)))
     store = FrameStore(data_root)
     fit, val, names = materialise(
@@ -88,7 +89,7 @@ def train_anomalib(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=
     imagenet = (
         _fake_imagenet(work, work / "train_normal")
         if smoke
-        else Path(cfg.get("imagenet_dir", "datasets/imagenette"))
+        else Path(cfg.get("imagenet_dir") or work.parent / "imagenette")
     )
     dm = Folder(
         name="tsfabrics",

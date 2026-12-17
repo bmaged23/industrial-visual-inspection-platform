@@ -9,6 +9,7 @@ map, so YOLO is a baseline in the weighted ranking (spec M4.3).
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -21,6 +22,19 @@ from ..data.frames import FrameStore
 from ..localization import yolo_labels
 from ..metrics.ranking import auroc, average_precision
 from ..provenance import environment
+
+
+def subsample_train(manifest: pd.DataFrame, n: int | None, seed: int = 42) -> pd.DataFrame:
+    """Keep every defect training frame and a seeded random subset of background frames.
+
+    Validation rows are untouched, so validation metrics stay comparable across models.
+    """
+    if not n:
+        return manifest
+    tr = manifest[manifest["split"] == "train"]
+    pos, neg = tr[tr["binary_label"] == 1], tr[tr["binary_label"] == 0]
+    keep_neg = neg.sample(min(len(neg), max(0, n - len(pos))), random_state=seed)
+    return pd.concat([manifest[manifest["split"] != "train"], pos, keep_neg])
 
 
 def export_yolo(
@@ -64,7 +78,10 @@ def train_yolo(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=Fals
     out = Path(out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     store = FrameStore(data_root)
-    data_yaml = export_yolo(manifest, store, out / "yolo_data")
+    # The exported frames are large; VI_SCRATCH keeps them out of saved notebook outputs.
+    scratch = Path(os.environ.get("VI_SCRATCH", out)) / "yolo_data"
+    train_manifest = subsample_train(manifest, cfg.get("max_train_frames"), cfg.get("seed", 42))
+    data_yaml = export_yolo(train_manifest, store, scratch)
     imgsz = 64 if smoke else cfg.get("imgsz", 640)
     model = YOLO(cfg.get("weights", "yolov8n.pt"))
     t0 = time.time()
@@ -91,7 +108,7 @@ def train_yolo(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=Fals
     )
     val = manifest[manifest["split"] == "val"]
     paths = [
-        out / "yolo_data" / "images" / "val" / (p.replace("/", "__").rsplit(".", 1)[0] + ".png")
+        scratch / "images" / "val" / (p.replace("/", "__").rsplit(".", 1)[0] + ".png")
         for p in val["image_path"]
     ]
     s = image_scores(YOLO(str(best)), paths, imgsz)
@@ -103,6 +120,7 @@ def train_yolo(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=Fals
         "model": "yolov8n",
         "best": str(best),
         "wall_time_s": wall,
+        "train_frames": int((train_manifest["split"] == "train").sum()),
         "box_map50": float(val_metrics.box.map50),
         "box_map50_95": float(val_metrics.box.map),
         "val_auroc": auroc(y, s),

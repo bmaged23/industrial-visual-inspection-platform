@@ -13,3 +13,4 @@ mlruns/
 *.ckpt
 *.onnx
 *.zip
+build/

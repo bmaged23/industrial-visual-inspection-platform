@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.metadata as md
+import os
 import platform
 import subprocess
 import sys
@@ -10,6 +11,8 @@ from datetime import UTC, datetime
 
 
 def git_sha() -> str | None:
+    if os.environ.get("VI_GIT_SHA"):  # code bundles shipped to Kaggle carry no .git
+        return os.environ["VI_GIT_SHA"]
     try:
         return subprocess.check_output(
             ["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL

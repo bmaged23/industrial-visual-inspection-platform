@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import zipfile
 from pathlib import Path
 
@@ -20,11 +21,21 @@ class FrameStore:
     def __init__(self, root: str | Path, mask_threshold: int = MASK_THRESHOLD):
         self.root = Path(root)
         self.mask_threshold = mask_threshold
-        self._zip = zipfile.ZipFile(self.root) if self.root.is_file() else None
+        self._is_zip = self.root.is_file()
+        self._zip = zipfile.ZipFile(self.root) if self._is_zip else None
+        self._pid = os.getpid()
+
+    def _archive(self) -> zipfile.ZipFile:
+        # DataLoader workers are forked: a shared file descriptor shares its offset between
+        # processes, so concurrent zip reads would interleave. Reopen once per process.
+        if self._pid != os.getpid():
+            self._zip = zipfile.ZipFile(self.root)
+            self._pid = os.getpid()
+        return self._zip
 
     def read_bytes(self, rel: str) -> bytes:
-        if self._zip is not None:
-            return self._zip.read(rel)
+        if self._is_zip:
+            return self._archive().read(rel)
         return (self.root / rel).read_bytes()
 
     def _decode(self, rel: str) -> np.ndarray:
@@ -57,5 +68,10 @@ class FrameStore:
         )
 
     def close(self) -> None:
-        if self._zip is not None:
+        if self._zip is not None and self._pid == os.getpid():
             self._zip.close()
+
+    def __getstate__(self):
+        d = self.__dict__.copy()
+        d["_zip"], d["_pid"] = None, -1  # spawn-started workers reopen lazily
+        return d

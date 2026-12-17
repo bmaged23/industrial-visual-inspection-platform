@@ -87,7 +87,7 @@ def build_model(cfg: TrainConfig) -> torch.nn.Module:
 
 
 @torch.no_grad()
-def evaluate(model, loader, cfg: TrainConfig, device) -> dict:
+def evaluate(model, loader, cfg: TrainConfig, device, return_scores: bool = False):
     model.eval()
     scores, labels = [], []
     acc = AUPROAccumulator(0.0, 1.0, 4096) if cfg.model == "unet" else None
@@ -112,6 +112,8 @@ def evaluate(model, loader, cfg: TrainConfig, device) -> dict:
             out["val_aupro_30"] = acc.compute(0.30)
         except ValueError:
             out["val_aupro_5"] = out["val_aupro_30"] = None
+    if return_scores:
+        return out, s
     return out
 
 
@@ -218,8 +220,26 @@ def train(
             log(f"early stop after {state['bad_epochs']} epochs without improvement")
             break
 
+    # Final scoring of the best checkpoint on the FULL validation split. Per-epoch selection may
+    # use a validation subset (max_val_frames) to save GPU time; reported numbers never do.
+    final = {}
+    if (out / "best.pt").exists() and not cfg.overfit_batches:
+        ck = torch.load(out / "best.pt", map_location=device, weights_only=False)
+        model.load_state_dict(ck["model"])
+        full = DataLoader(val_ds, cfg.batch_size, shuffle=False, num_workers=workers)
+        final, s = evaluate(model, full, cfg, device, return_scores=True)
+        pd.DataFrame(
+            {
+                "image_path": val_df["image_path"].to_numpy(),
+                "label": val_df["binary_label"].to_numpy(),
+                "image_score": s,
+            }
+        ).to_parquet(out / "val_scores.parquet", index=False)
+        log(json.dumps({"final_full_val": final}, default=str))
+
     summary = {
         "model": cfg.model,
+        **final,
         "select_metric": select,
         "best": state["best"],
         "best_epoch": state["best_epoch"],

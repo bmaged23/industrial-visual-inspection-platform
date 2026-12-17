@@ -2,10 +2,12 @@
 model: resnet18
 input_size: [320, 256]   # width, height
 pretrained: true
-epochs: 30
-patience: 7
+epochs: 20   # GPU budget; spec default 30
+patience: 5   # GPU budget; spec default 7
 batch_size: 32
 lr: 1.0e-4
 weight_decay: 1.0e-4
 select_metric: val_ap      # validation average precision
 num_workers: 4
+max_train_frames: 30000   # all defect frames + seeded normal subset (GPU budget)
+max_val_frames: 4000   # per-epoch selection only; final scores use full val

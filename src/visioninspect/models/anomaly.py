@@ -146,7 +146,7 @@ class PaDiM(nn.Module):
 
 
 def greedy_coreset(
-    feats: torch.Tensor, ratio: float, seed: int = 42, proj_dim: int = 128
+    feats: torch.Tensor, ratio: float, seed: int = 42, proj_dim: int = 128, device=None
 ) -> torch.Tensor:
     """Indices of a greedy k-centre coreset, distances in a random projection (PatchCore)."""
     n = feats.shape[0]
@@ -156,9 +156,11 @@ def greedy_coreset(
     g = torch.Generator(device="cpu").manual_seed(seed)
     if feats.shape[1] > proj_dim:
         proj = torch.randn(feats.shape[1], proj_dim, generator=g).to(feats) / proj_dim**0.5
-        z = feats @ proj
+        z = torch.cat([c @ proj for c in feats.split(1 << 16)])
     else:
         z = feats
+    if device is not None:
+        z = z.to(device)
     sel = [int(torch.randint(n, (1,), generator=g))]
     dmin = torch.cdist(z, z[sel]).squeeze(1)
     for _ in range(k - 1):
@@ -202,8 +204,10 @@ class PatchCore(nn.Module):
     def finalize(self):
         feats = torch.cat(self._chunks)
         self._chunks = []
-        idx = greedy_coreset(feats, self.ratio, self.seed)
+        dev = torch.device("cuda") if torch.cuda.is_available() else None
+        idx = greedy_coreset(feats, self.ratio, self.seed, device=dev)
         self.bank = feats[idx].contiguous()
+        del feats
 
     @torch.no_grad()
     def forward(self, x):
@@ -270,8 +274,9 @@ def fit_anomaly(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=Fal
     assert fit_df["binary_label"].sum() == 0, "anomaly models fit on normal frames only"
     val_df = manifest[manifest["split"] == "val"]
     bs = cfg.get("batch_size", 8)
-    fl = DataLoader(FrameDataset(fit_df, store, size), bs, shuffle=False)
-    vl = DataLoader(FrameDataset(val_df, store, size), bs, shuffle=False)
+    workers = 0 if smoke else cfg.get("num_workers", 4)
+    fl = DataLoader(FrameDataset(fit_df, store, size), bs, shuffle=False, num_workers=workers)
+    vl = DataLoader(FrameDataset(val_df, store, size), bs, shuffle=False, num_workers=workers)
 
     model = build(cfg, pretrained).to(device)
     t0 = time.time()

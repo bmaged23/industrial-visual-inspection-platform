@@ -1,10 +1,12 @@
 model: unet
 input_size: [640, 512]
 pretrained: true
-epochs: 50
-patience: 10
+epochs: 25   # GPU budget; spec default 50
+patience: 6   # GPU budget; spec default 10
 batch_size: 8
 lr: 1.0e-4
 weight_decay: 1.0e-4
 select_metric: val_aupro_5  # pixel AUPRO@5% on validation
 num_workers: 4
+max_train_frames: 12000   # all defect frames + seeded normal subset (GPU budget)
+max_val_frames: 3000   # per-epoch selection only; final scores use full val
