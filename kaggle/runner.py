@@ -6,6 +6,10 @@ Stages
   padim     CPU. Full PaDiM fit on all normal training frames, then calibration.
   gpu_sup   GPU. ResNet-18, U-Net, YOLOv8n, then calibration.
   gpu_anom  GPU. PatchCore, EfficientAD, then calibration.
+  eval      CPU. Gather runs, finish YOLO scoring, calibrate, evaluate on validation.
+  post      CPU. Per model (VI_MODELS): pixel threshold, ordered event replay, corruption
+            robustness, CPU benchmark, ONNX export + parity. One kernel per model in parallel.
+  final     CPU. Merge post outputs, re-rank with event + speed metrics, demo video.
 
 Everything under /kaggle/working/vi/{runs,reports,data,configs} becomes the kernel output.
 Large scratch (YOLO/Anomalib frame folders, ImageNette) goes to VI_SCRATCH, which is not saved.
@@ -313,6 +317,203 @@ def stage_eval():
             print(f"=====BEGIN {f.relative_to(REPO)}=====")
             print(f.read_text())
             print(f"=====END {f.relative_to(REPO)}=====", flush=True)
+
+
+POST_MODELS = ("unet", "padim", "resnet18", "patchcore")
+CKPT = {"resnet18": "best.pt", "unet": "best.pt", "padim": "model.pt", "patchcore": "model.pt"}
+
+
+def print_files(files):
+    for f in files:
+        f = Path(f)
+        if f.exists() and f.stat().st_size < 2_000_000:
+            print(f"=====BEGIN {f.relative_to(REPO)}=====")
+            print(f.read_text())
+            print(f"=====END {f.relative_to(REPO)}=====", flush=True)
+
+
+def copy_runs(pattern, models=None):
+    for d in sorted(glob.glob(pattern, recursive=True)):
+        m = Path(d).parent.name
+        if models and m not in models:
+            continue
+        dest = REPO / "runs" / m / Path(d).name
+        if not dest.exists():
+            shutil.copytree(
+                d, dest, ignore=shutil.ignore_patterns("last.pt", "*.ckpt", "yolo_data", "*.mp4")
+            )
+            log(f"run {d}")
+
+
+def merge_threshold_files(paths):
+    import yaml
+
+    dest = REPO / "configs/thresholds.yaml"
+    doc = (yaml.safe_load(dest.read_text()) if dest.exists() else {}) or {}
+    doc.setdefault("models", {})
+    doc["models"] = doc["models"] or {}
+    for p in paths:
+        src = (yaml.safe_load(Path(p).read_text()) or {}).get("models") or {}
+        for m, v in src.items():
+            doc["models"][m] = {**(doc["models"].get(m) or {}), **(v or {})}
+        log(f"thresholds merged from {p}")
+    dest.write_text(yaml.safe_dump(doc, sort_keys=False))
+
+
+def stage_post():
+    """CPU. For each model in VI_MODELS: freeze a pixel threshold on validation, replay every
+    validation sequence through the event tracker, rerun under corruptions (VI_CORRUPTIONS,
+    default moderate), benchmark the PyTorch CPU path, export ONNX with parity and benchmark
+    it. Sources: vi-data (zip) and vi-eval (runs with checkpoints + frozen image thresholds)."""
+    pip_install("onnx>=1.16", "onnxruntime>=1.18")
+    environment()
+    archive = attach_data()
+    models = [m for m in os.environ.get("VI_MODELS", ",".join(POST_MODELS)).split(",") if m]
+    copy_runs("/kaggle/input/**/vi/runs/*/seed*", models)
+    merge_threshold_files(
+        sorted(glob.glob("/kaggle/input/**/vi/configs/thresholds.yaml", recursive=True))
+    )
+    corr = os.environ.get("VI_CORRUPTIONS", "moderate")
+    extra = ["--max-sequences", os.environ["VI_MAX_SEQ"]] if os.environ.get("VI_MAX_SEQ") else []
+    files = []
+    for m in models:
+        d = REPO / "runs" / m / f"seed{SEED}"
+        ck = d / CKPT[m]
+        if not ck.exists():
+            log(f"{m}: no checkpoint at {ck}, skipping")
+            continue
+        py(
+            "stream_eval",
+            "--model",
+            m,
+            "--run",
+            d,
+            "--data",
+            archive,
+            "--calibrate-pixel",
+            "--corruptions",
+            corr,
+            *extra,
+            check=False,
+        )
+        py(
+            "benchmark",
+            "--model",
+            m,
+            "--checkpoint",
+            ck,
+            "--data",
+            archive,
+            "--manifest",
+            "data/manifest.parquet",
+            "--warmup",
+            20,
+            "--frames",
+            300,
+            "--out",
+            d / "benchmark.json",
+            check=False,
+        )
+        onnx_dir = REPO / "artifacts/onnx"
+        py(
+            "export",
+            "--model",
+            m,
+            "--checkpoint",
+            ck,
+            "--data",
+            archive,
+            "--manifest",
+            "data/manifest.parquet",
+            "--out",
+            onnx_dir,
+            check=False,
+        )
+        if (onnx_dir / f"{m}.onnx").exists():
+            py(
+                "benchmark",
+                "--model",
+                m,
+                "--checkpoint",
+                ck,
+                "--onnx",
+                onnx_dir / f"{m}.onnx",
+                "--data",
+                archive,
+                "--manifest",
+                "data/manifest.parquet",
+                "--warmup",
+                20,
+                "--frames",
+                300,
+                "--out",
+                d / "benchmark_onnx.json",
+                check=False,
+            )
+        files += [
+            d / f
+            for f in (
+                "event_metrics.json",
+                "robustness.csv",
+                "benchmark.json",
+                "benchmark_onnx.json",
+            )
+        ]
+        files.append(onnx_dir / f"{m}_export.json")
+    print_files(files + [REPO / "configs/thresholds.yaml"])
+
+
+def stage_final():
+    """CPU. Merge the vi-post-* outputs into the vi-eval runs, re-rank with event and speed
+    metrics, and render a demo video of the top candidate on one validation sequence."""
+    environment()
+    archive = attach_data()
+    copy_runs("/kaggle/input/**/vi/runs/*/seed*")
+    for f in ("event_metrics.json", "robustness.csv", "benchmark.json", "benchmark_onnx.json"):
+        for src in sorted(glob.glob(f"/kaggle/input/**/vi/runs/*/seed*/{f}", recursive=True)):
+            dest = REPO / "runs" / Path(src).parent.parent.name / Path(src).parent.name / f
+            if dest.parent.exists():
+                shutil.copy(src, dest)
+    merge_threshold_files(
+        sorted(glob.glob("/kaggle/input/**/vi/configs/thresholds.yaml", recursive=True))
+    )
+    py("evaluate", "--seed", SEED, check=False)
+    import pandas as pd
+
+    cand = REPO / "reports/metrics/candidates.csv"
+    board = pd.read_csv(REPO / "reports/metrics/leaderboard.csv")
+    pick = pd.read_csv(cand)["model"].tolist() if cand.exists() else []
+    pick = [m for m in pick if m in CKPT] or [
+        m for m in board.sort_values("frame_auprc", ascending=False)["model"] if m in CKPT
+    ]
+    if pick:
+        m = pick[0]
+        man = pd.read_parquet(REPO / "data/manifest.parquet")
+        val = man[man["split"] == "val"]
+        seq = val.groupby("sequence_id")["binary_label"].sum().idxmax()
+        out = REPO / "reports/video" / f"{m}_{seq}.mp4"
+        py(
+            "video",
+            "--model",
+            m,
+            "--checkpoint",
+            REPO / "runs" / m / f"seed{SEED}" / CKPT[m],
+            "--data",
+            archive,
+            "--manifest",
+            "data/manifest.parquet",
+            "--sequence",
+            seq,
+            "--out",
+            out,
+            check=False,
+        )
+        print_files([out.with_suffix(".summary.json")])
+    print_files(
+        sorted((REPO / "reports/metrics").glob("*"))
+        + [REPO / "configs/thresholds.yaml"]
+        + sorted((REPO / "runs").glob("*/seed*/robustness.csv"))
+    )
 
 
 def main():

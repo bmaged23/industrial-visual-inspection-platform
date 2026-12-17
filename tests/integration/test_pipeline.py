@@ -143,3 +143,53 @@ def test_worker_backpressure_and_degraded_state():
     assert w2.state.status == "ok"
     w.stop()
     w2.stop()
+
+
+def test_stream_eval_writes_event_and_robustness(synth, unet_ckpt, tmp_path):
+    import importlib.util
+    import json
+    import shutil
+
+    import pandas as pd
+    import yaml
+
+    archive, df = synth
+    spec = importlib.util.spec_from_file_location("stream_eval", "scripts/stream_eval.py")
+    se = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(se)
+    run = tmp_path / "unet"
+    run.mkdir()
+    shutil.copy(unet_ckpt, run / "best.pt")
+    df = df.copy()
+    df["split"] = "val"  # synthetic set: score every sequence
+    man = tmp_path / "manifest.parquet"
+    df.to_parquet(man)
+    thr = tmp_path / "thresholds.yaml"
+    thr.write_text(yaml.safe_dump({"models": {"unet": {"image": 0.0}}}))
+    se.main(
+        [
+            "--model",
+            "unet",
+            "--run",
+            str(run),
+            "--data",
+            str(archive),
+            "--manifest",
+            str(man),
+            "--thresholds",
+            str(thr),
+            "--calibrate-pixel",
+            "--calibration-normals",
+            "8",
+            "--corruptions",
+            "brightness_dark:moderate,motion_blur:mild",
+        ]
+    )
+    em = json.loads((run / "event_metrics.json").read_text())
+    assert {"event_recall", "event_precision", "false_events_per_minute"} <= set(em)
+    assert em["events_true"] > 0
+    rob = pd.read_csv(run / "robustness.csv")
+    assert list(rob["condition"]) == ["clean", "brightness_dark:moderate", "motion_blur:mild"]
+    assert "gate_event_recall" in rob.columns
+    t = yaml.safe_load(thr.read_text())["models"]["unet"]
+    assert t["image"] == 0.0 and "pixel" in t
