@@ -319,8 +319,17 @@ def stage_eval():
             print(f"=====END {f.relative_to(REPO)}=====", flush=True)
 
 
-POST_MODELS = ("unet", "padim", "resnet18", "patchcore")
+POST_MODELS = ("unet", "padim", "resnet18", "patchcore", "yolov8n", "efficient_ad")
 CKPT = {"resnet18": "best.pt", "unet": "best.pt", "padim": "model.pt", "patchcore": "model.pt"}
+ONNX_MODELS = set(CKPT)  # export.py covers the shared-contract torch models
+
+
+def has_weights(model, run):
+    if model == "yolov8n":
+        return (run / "train/weights/best.pt").exists()
+    if model == "efficient_ad":
+        return any((run / "anomalib").rglob("*.ckpt")) if (run / "anomalib").exists() else False
+    return (run / CKPT[model]).exists()
 
 
 def print_files(files):
@@ -333,16 +342,24 @@ def print_files(files):
 
 
 def copy_runs(pattern, models=None):
+    """Copy runs from attached kernels. A run is taken from the first source that holds its
+    weights (vi-eval drops Anomalib .ckpt files, so EfficientAD comes from vi-gpu-effad)."""
     for d in sorted(glob.glob(pattern, recursive=True)):
         m = Path(d).parent.name
         if models and m not in models:
             continue
         dest = REPO / "runs" / m / Path(d).name
-        if not dest.exists():
-            shutil.copytree(
-                d, dest, ignore=shutil.ignore_patterns("last.pt", "*.ckpt", "yolo_data", "*.mp4")
-            )
-            log(f"run {d}")
+        if dest.exists() and (m not in POST_MODELS or has_weights(m, dest)):
+            continue
+        if dest.exists() and not has_weights(m, Path(d)):
+            continue
+        shutil.copytree(
+            d,
+            dest,
+            ignore=shutil.ignore_patterns("last.pt", "yolo_data", "*.mp4", "last*.ckpt"),
+            dirs_exist_ok=True,
+        )
+        log(f"run {d}")
 
 
 def merge_threshold_files(paths):
@@ -365,10 +382,13 @@ def stage_post():
     validation sequence through the event tracker, rerun under corruptions (VI_CORRUPTIONS,
     default moderate), benchmark the PyTorch CPU path, export ONNX with parity and benchmark
     it. Sources: vi-data (zip) and vi-eval (runs with checkpoints + frozen image thresholds)."""
-    pip_install("onnx>=1.16", "onnxruntime>=1.18")
+    models = [m for m in os.environ.get("VI_MODELS", ",".join(POST_MODELS)).split(",") if m]
+    extras = ["onnx>=1.16", "onnxruntime>=1.18"]
+    extras += ["ultralytics>=8.3"] if "yolov8n" in models else []
+    extras += ["anomalib>=2.0"] if "efficient_ad" in models else []
+    pip_install(*extras)
     environment()
     archive = attach_data()
-    models = [m for m in os.environ.get("VI_MODELS", ",".join(POST_MODELS)).split(",") if m]
     copy_runs("/kaggle/input/**/vi/runs/*/seed*", models)
     merge_threshold_files(
         sorted(glob.glob("/kaggle/input/**/vi/configs/thresholds.yaml", recursive=True))
@@ -378,9 +398,8 @@ def stage_post():
     files = []
     for m in models:
         d = REPO / "runs" / m / f"seed{SEED}"
-        ck = d / CKPT[m]
-        if not ck.exists():
-            log(f"{m}: no checkpoint at {ck}, skipping")
+        if not has_weights(m, d):
+            log(f"{m}: no weights in {d}, skipping")
             continue
         py(
             "stream_eval",
@@ -396,25 +415,23 @@ def stage_post():
             *extra,
             check=False,
         )
+        bench = ["--data", archive, "--manifest", "data/manifest.parquet"]
+        bench += ["--warmup", 20, "--frames", 300]
         py(
             "benchmark",
             "--model",
             m,
-            "--checkpoint",
-            ck,
-            "--data",
-            archive,
-            "--manifest",
-            "data/manifest.parquet",
-            "--warmup",
-            20,
-            "--frames",
-            300,
+            "--run",
+            d,
+            *bench,
             "--out",
             d / "benchmark.json",
             check=False,
         )
-        onnx_dir = REPO / "artifacts/onnx"
+        files += [d / f for f in ("event_metrics.json", "robustness.csv", "benchmark.json")]
+        if m not in ONNX_MODELS:
+            continue
+        ck, onnx_dir = d / CKPT[m], REPO / "artifacts/onnx"
         py(
             "export",
             "--model",
@@ -429,37 +446,22 @@ def stage_post():
             onnx_dir,
             check=False,
         )
-        if (onnx_dir / f"{m}.onnx").exists():
+        onnx = onnx_dir / f"{m}.onnx"
+        if onnx.exists():
             py(
                 "benchmark",
                 "--model",
                 m,
-                "--checkpoint",
-                ck,
+                "--run",
+                d,
                 "--onnx",
-                onnx_dir / f"{m}.onnx",
-                "--data",
-                archive,
-                "--manifest",
-                "data/manifest.parquet",
-                "--warmup",
-                20,
-                "--frames",
-                300,
+                onnx,
+                *bench,
                 "--out",
                 d / "benchmark_onnx.json",
                 check=False,
             )
-        files += [
-            d / f
-            for f in (
-                "event_metrics.json",
-                "robustness.csv",
-                "benchmark.json",
-                "benchmark_onnx.json",
-            )
-        ]
-        files.append(onnx_dir / f"{m}_export.json")
+        files += [d / "benchmark_onnx.json", onnx_dir / f"{m}_export.json"]
     print_files(files + [REPO / "configs/thresholds.yaml"])
 
 
@@ -483,8 +485,8 @@ def stage_final():
     cand = REPO / "reports/metrics/candidates.csv"
     board = pd.read_csv(REPO / "reports/metrics/leaderboard.csv")
     pick = pd.read_csv(cand)["model"].tolist() if cand.exists() else []
-    pick = [m for m in pick if m in CKPT] or [
-        m for m in board.sort_values("frame_auprc", ascending=False)["model"] if m in CKPT
+    pick = [m for m in pick if m in POST_MODELS] or [
+        m for m in board.sort_values("frame_auprc", ascending=False)["model"] if m in POST_MODELS
     ]
     if pick:
         m = pick[0]
@@ -496,8 +498,8 @@ def stage_final():
             "video",
             "--model",
             m,
-            "--checkpoint",
-            REPO / "runs" / m / f"seed{SEED}" / CKPT[m],
+            "--run",
+            REPO / "runs" / m / f"seed{SEED}",
             "--data",
             archive,
             "--manifest",

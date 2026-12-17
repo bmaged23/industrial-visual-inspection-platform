@@ -18,7 +18,7 @@ import pandas as pd
 from visioninspect.calibration import load
 from visioninspect.data.frames import FrameStore
 from visioninspect.events import TrackerConfig
-from visioninspect.inference import Predictor, Thresholds, TorchBackend
+from visioninspect.inference import Predictor, Thresholds, TorchBackend, load_backend
 from visioninspect.video import capture_frames, run, sequence_frames
 
 
@@ -27,7 +27,8 @@ def main(argv=None):
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--model", required=True)
-    ap.add_argument("--checkpoint", required=True)
+    ap.add_argument("--checkpoint", help="checkpoint file (or give --run)")
+    ap.add_argument("--run", help="training run directory; picks the right backend")
     ap.add_argument("--thresholds", default="configs/thresholds.yaml")
     ap.add_argument("--data")
     ap.add_argument("--manifest")
@@ -40,8 +41,15 @@ def main(argv=None):
     t = load(a.thresholds, a.model) if Path(a.thresholds).exists() else {}
     if t.get("image") is None:
         print("WARNING: no frozen thresholds for this model; no events will be emitted")
+    if not (a.run or a.checkpoint):
+        ap.error("give --checkpoint or --run")
+    backend = (
+        load_backend(a.model, a.run, a.device)
+        if a.run
+        else TorchBackend(a.model, a.checkpoint, a.device)
+    )
     pred = Predictor(
-        TorchBackend(a.model, a.checkpoint, a.device),
+        backend,
         a.model,
         Thresholds(t.get("image"), t.get("pixel")),
     )

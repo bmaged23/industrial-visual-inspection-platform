@@ -96,6 +96,94 @@ class OnnxBackend:
         return float(outs[0].ravel()[0]), outs[1][0]
 
 
+class YoloBackend:
+    """Ultralytics YOLOv8 on the original frame (YOLO letterboxes internally).
+
+    Returns (max box confidence, no map, boxes in original pixels with confidences)."""
+
+    name = "pytorch"
+    takes_raw = True
+
+    def __init__(self, weights: str | Path, imgsz: int = 640, device: str = "cpu"):
+        from ultralytics import YOLO
+
+        self.model_name = "yolov8n"
+        self.model = YOLO(str(weights))
+        self.imgsz, self.device = int(imgsz), device
+        self.input_size = (self.imgsz, self.imgsz)
+
+    def __call__(self, gray: np.ndarray):
+        bgr = np.repeat(gray[..., None], 3, 2)
+        r = self.model.predict(
+            bgr, imgsz=self.imgsz, conf=0.001, device=self.device, verbose=False
+        )[0]
+        if r.boxes is None or not len(r.boxes):
+            return 0.0, None, []
+        xyxy = r.boxes.xyxy.cpu().numpy()
+        conf = r.boxes.conf.cpu().numpy()
+        boxes = [(tuple(map(float, b)), float(c)) for b, c in zip(xyxy, conf, strict=True)]
+        return float(conf.max()), None, boxes
+
+
+class EfficientAdBackend:
+    """Anomalib EfficientAD from its Lightning checkpoint, fed the same letterboxed frame the
+    training adapter wrote to disk. Raw scores (no Anomalib post-processor). The map comes
+    back in original coordinates."""
+
+    name = "pytorch"
+    takes_raw = True
+
+    def __init__(self, checkpoint: str | Path, input_size=(256, 256), device: str = "cpu"):
+        import torch
+        from anomalib.models import EfficientAd
+
+        self.torch = torch
+        self.model_name = "efficient_ad"
+        self.device = torch.device(device)
+        self.model = EfficientAd.load_from_checkpoint(str(checkpoint), map_location=self.device)
+        self.model.eval().to(self.device)
+        self.input_size = tuple(input_size)
+
+    def __call__(self, gray: np.ndarray):
+        from .localization import Letterbox
+
+        lb = Letterbox((gray.shape[1], gray.shape[0]), self.input_size)
+        x = lb.apply(gray).astype(np.float32) / 255.0
+        t = self.torch.from_numpy(np.repeat(x[None], 3, 0)[None]).to(self.device)
+        with self.torch.no_grad():
+            out = self.model(t)
+        amap = out.anomaly_map.squeeze().cpu().numpy().astype(np.float32)
+        if amap.shape != x.shape:
+            import cv2
+
+            amap = cv2.resize(amap, x.shape[::-1], interpolation=cv2.INTER_LINEAR)
+        return float(out.pred_score.flatten()[0]), lb.invert_map(amap)
+
+
+def load_backend(model: str, run: str | Path, device: str = "cpu"):
+    """Backend for a training run directory as written by scripts/train.py."""
+    import json
+
+    run = Path(run)
+    if model == "yolov8n":
+        summ = (
+            json.loads((run / "summary.json").read_text())
+            if (run / "summary.json").exists()
+            else {}
+        )
+        imgsz = (summ.get("config") or {}).get("imgsz", 640)
+        return YoloBackend(run / "train" / "weights" / "best.pt", imgsz, device)
+    if model in ("efficient_ad", "efficientad"):
+        summ = json.loads((run / "summary.json").read_text())
+        size = (summ.get("config") or {}).get("input_size", (256, 256))
+        cks = sorted((run / "anomalib").rglob("*.ckpt"), key=lambda p: p.stat().st_mtime)
+        if not cks:
+            raise FileNotFoundError(f"no Anomalib checkpoint under {run / 'anomalib'}")
+        return EfficientAdBackend(cks[-1], size, device)
+    ck = run / ("model.pt" if model in ("padim", "patchcore") else "best.pt")
+    return TorchBackend(model, ck, device)
+
+
 class Predictor:
     def __init__(
         self,
@@ -111,15 +199,23 @@ class Predictor:
 
     def predict(self, gray: np.ndarray, frame_id: str = "") -> Prediction:
         t0 = time.perf_counter()
-        x, lb = preprocess(gray, self.backend.input_size)
-        t1 = time.perf_counter()
-        score, pmap = self.backend(x)
+        raw = getattr(self.backend, "takes_raw", False)
+        if raw:  # backend letterboxes itself and returns original-coordinate outputs
+            t1 = time.perf_counter()
+            out = self.backend(gray)
+        else:
+            x, lb = preprocess(gray, self.backend.input_size)
+            t1 = time.perf_counter()
+            out = self.backend(x)
+        score, pmap = out[0], out[1]
+        native_boxes = out[2] if len(out) > 2 else None
         t2 = time.perf_counter()
         name = self.backend.model_name
         full = None
         loc = None
         if pmap is not None:
-            full = lb.invert_map(pmap.astype(np.float32))  # padding removed here
+            # padding removed here (raw backends already did it)
+            full = pmap.astype(np.float32) if raw else lb.invert_map(pmap.astype(np.float32))
             if score is None:  # U-Net: image score = max valid pixel probability
                 score = float(full.max())
             if self.thr.pixel is not None:
@@ -140,6 +236,26 @@ class Predictor:
                 }
                 for r in loc.regions
             ]
+        elif native_boxes and self.thr.image is not None:  # detector: keep confident boxes
+            h, w = gray.shape[:2]
+            for (x1, y1, x2, y2), conf in native_boxes:
+                if conf < self.thr.image:
+                    continue
+                pct = 100.0 * max(x2 - x1, 0) * max(y2 - y1, 0) / (w * h)
+                crit, med = self.post.get("critical", 0.5), self.post.get("medium", 0.1)
+                sev = "critical" if pct >= crit else "medium" if pct >= med else "low"
+                boxes.append(
+                    {
+                        "x1": x1,
+                        "y1": y1,
+                        "x2": x2,
+                        "y2": y2,
+                        "area_percent": pct,
+                        "severity": f"{sev}_estimate",  # box area overstates true area
+                        "confidence": conf,
+                        "source": "box",
+                    }
+                )
         return Prediction(
             model_version=self.model_version,
             frame_id=frame_id,
