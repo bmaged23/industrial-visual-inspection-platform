@@ -19,7 +19,16 @@ Comparison page: https://claude.ai/artifact/EGiTvXpa2qdQh6Kc6axsYL ; numbers in
 | PatchCore | 0.4209 | 0.0106 | 0.5934 [0.252, 0.849] | 0.0306 | 0.0523 | 0.4228 |
 | YOLOv8n | 0.9102 | 0.7755 | 0.9983 [0.996, 0.999] | 0.9372 | n/a | 0.9562 |
 
-Findings that block deployment as-is:
+Deployed setting (picked on validation only; `configs/deploy.yaml`, `reports/thresholds/`,
+`reports/deploy/deploy_report.json`): YOLOv8n screens every frame (box confidence >= 0.60), the
+event tracker raises an alarm after 3 detections within 10 frames (link distance 200 px), and
+U-Net outlines defects on flagged frames only. Whole-validation replay of the ONNX pipeline:
+18 of 26 defect events caught, 3 false events (about 24 per hour), 89 of 13,412 frames flagged.
+ONNX matches PyTorch (YOLO score diff < 1e-6, same boxes; U-Net map diff 3e-6). Kaggle 4-core
+CPU: YOLOv8n ONNX p50 102 ms (about 9.5 fps), U-Net ONNX 600 ms on flagged frames, so 30 fps
+needs a GPU or a faster CPU runtime.
+
+Earlier findings (the first two are now addressed by the deployed setting):
 - The 95%-recall image-threshold rule picks thresholds that are far too low (YOLOv8n: 0.0, since
   some defect frames get no box). On test, YOLOv8n flags every frame and U-Net/PaDiM about half
   of normal frames; every model but ResNet-18 raises 130-490 false events per minute. Ranking metrics are not
@@ -38,10 +47,10 @@ Findings that block deployment as-is:
 | M1.4–M1.5 Supervised models | DONE | Trained on Kaggle T4 (ResNet-18, U-Net, YOLOv8n), with GPU-budget caps on training frames and epochs; see the comparison page |
 | M2 Anomaly models | DONE | PaDiM (CPU, all 63,627 normals), PatchCore (coreset of 999 frames), EfficientAD (10k steps, raw scores). PatchCore and EfficientAD near chance |
 | M3 Localization, severity, events | IN PROGRESS (code done) | `postprocess.py`, `events.py`, `render.py`; tests for empty, multi-component, overlapping, full-frame masks, cutline-only frames, coordinate roundtrip, tracker. Left: ground-truth event annotation protocol and manual verification |
-| M4 Evaluation | DONE (thresholds need rework) | Val + sealed test for all six models (`reports/metrics/`). Image-threshold rule must be revised before alarms are trusted |
+| M4 Evaluation | DONE | Val + sealed test for all six models (`reports/metrics/`). Alarm thresholds and tracker re-picked on validation against a false-alarm budget (`reports/thresholds/`) |
 | M5 Robustness | DONE | Five moderate corruptions on test for all six models (`reports/metrics/<model>_test_robustness.csv`) |
-| M6 Optimization and video | BLOCKED (code done) | ONNX export + parity tested (U-Net, max map diff < 1e-3), `scripts/benchmark.py`, `scripts/video.py`. TensorRT/OpenVINO not attempted. Needs trained winner and target hardware |
-| M7.1 API and dashboard | IN PROGRESS (code done) | `api/app.py`, `api/worker.py`, `dashboard.py`; API, backpressure and degraded-state tests pass |
+| M6 Optimization and video | IN PROGRESS | YOLOv8n + U-Net exported to ONNX on Kaggle (`scripts/deploy_build.py`, vi-deploy output `artifacts/deploy/`), parity and CPU speed in `reports/deploy/`. Left: speed on the target hardware (GPU / OpenVINO), video demo |
+| M7.1 API and dashboard | IN PROGRESS (code done) | `api/app.py` (POST /inspect runs the deployed pipeline per camera stream), `pipeline.py`, `api/worker.py`, `dashboard.py`; tests pass |
 | M7.2 Docker and Compose | IN PROGRESS | `deploy/`. Not built yet: the cloud sandbox has no Docker. CI builds and smoke-runs the image |
 | M7.3 CI/CD | IN PROGRESS | `ci.yml` (lint, tests, smoke train of all six models, Docker build, Trivy), `release.yml` (Docker Hub, attestations, production approval). Needs DOCKERHUB secrets |
 | M7.4 MLflow, Airflow, rollback | IN PROGRESS (code done) | `tracking.py` (registry requires gates and a named approver, rollback), `dags/retrain_pipeline.py`, compose `mlops` profile |
