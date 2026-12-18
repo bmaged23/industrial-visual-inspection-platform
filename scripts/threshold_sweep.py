@@ -158,6 +158,10 @@ def sweep(a, val):
 
     def record(pipe, t, p, amin, flags, ev):
         m = match_events(ev, gt, MatchConfig())
+        # Diagnostics: time overlap only (any box), and GT events with >= 1 flagged frame.
+        mt = match_events(ev, gt, MatchConfig(iou_min=0.0))
+        flagged = {(f["seq"], f["fi"]) for f, k in zip(y, flags, strict=True) if k}
+        hit = sum(any((e["sequence_id"], fi) in flagged for fi in e["frame_boxes"]) for e in gt)
         tp = int((flags & (lab == 1)).sum())
         rows.append(
             {
@@ -174,6 +178,9 @@ def sweep(a, val):
                 "events_true": len(gt),
                 "false_events": len(m["false_alarms"]),
                 "false_events_per_hour": len(m["false_alarms"]) / hours,
+                "event_recall_time": mt["recall"],
+                "false_events_time_per_hour": len(mt["false_alarms"]) / hours,
+                "events_any_frame_flagged": hit / max(len(gt), 1),
             }
         )
 
@@ -216,6 +223,20 @@ def sweep(a, val):
             picks.append({"budget_per_hour": b, "feasible": True, **best.to_dict()})
     pk = pd.DataFrame(picks)
     pk.to_csv(out / "threshold_picks.csv", index=False)
+    # Same picks if an event counts as caught on time overlap alone (box position ignored).
+    tpicks = []
+    for pipe in ("yolo", "yolo+unet", "unet"):
+        d = df[df["pipeline"] == pipe]
+        for b in BUDGETS:
+            ok = d[d["false_events_time_per_hour"] <= b]
+            if ok.empty:
+                tpicks.append({"pipeline": pipe, "budget_per_hour": b, "feasible": False})
+                continue
+            best = ok.sort_values(
+                ["event_recall_time", "frame_recall", "frame_fpr"], ascending=[False, False, True]
+            ).iloc[0]
+            tpicks.append({"budget_per_hour": b, "feasible": True, **best.to_dict()})
+    pd.DataFrame(tpicks).to_csv(out / "threshold_picks_time_overlap.csv", index=False)
     meta = {
         "split": "val",
         "frames": len(y),
