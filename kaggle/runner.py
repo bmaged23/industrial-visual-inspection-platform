@@ -1006,6 +1006,75 @@ def stage_pc_merge():
     )
 
 
+SWEEP_SHARDS = {"yolov8n": 2, "unet": 3}
+
+
+def stage_thr_score():
+    """CPU. One shard of the validation scoring for the threshold sweep (VI_MODEL, VI_SHARD)."""
+    pip_install("ultralytics>=8.3")
+    environment()
+    archive = attach_data()
+    m = os.environ["VI_MODEL"]
+    copy_runs("/kaggle/input/**/vi/runs/*/seed*", [m])
+    d = REPO / "runs" / m / f"seed{SEED}"
+    out = REPO / "reports/thresholds"
+    py_env(
+        {"OMP_NUM_THREADS": "4", "MKL_NUM_THREADS": "4"},
+        "threshold_sweep",
+        "--phase",
+        "score",
+        "--model",
+        m,
+        "--run",
+        d,
+        "--data",
+        archive,
+        "--out",
+        out,
+        "--shard",
+        os.environ["VI_SHARD"],
+    )
+    log(f"files: {sorted(p.name for p in out.glob('*'))}")
+
+
+def stage_thr_sweep():
+    """CPU. Merge the scoring shards and sweep thresholds on validation."""
+    environment()
+    archive = attach_data()
+    out = REPO / "reports/thresholds"
+    out.mkdir(parents=True, exist_ok=True)
+    spec = {}
+    for m, n in SWEEP_SHARDS.items():
+        files = []
+        for i in range(n):
+            hits = glob.glob(f"/kaggle/input/**/sweep_{m}_{i}of{n}.json", recursive=True)
+            if not hits:
+                raise SystemExit(f"missing scoring shard {m} {i}/{n}")
+            files.append(hits[0])
+        spec[m] = ",".join(files)
+    py(
+        "threshold_sweep",
+        "--phase",
+        "sweep",
+        "--data",
+        archive,
+        "--yolo",
+        spec["yolov8n"],
+        "--unet",
+        spec["unet"],
+        "--out",
+        out,
+    )
+    print_files(
+        [
+            out / "threshold_picks.csv",
+            out / "threshold_sweep_meta.json",
+            out / "thresholds_deploy.yaml",
+            out / "threshold_sweep.csv",
+        ]
+    )
+
+
 def main():
     stage = sys.argv[1]
     t0 = time.time()

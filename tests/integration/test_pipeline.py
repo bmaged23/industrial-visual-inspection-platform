@@ -312,3 +312,53 @@ def test_stream_eval_frame_shards_match_one_job(synth, unet_ckpt, tmp_path):
     a = json.loads((runs["one"][0] / "test_metrics.json").read_text())
     b = json.loads((runs["sharded"][0] / "test_metrics.json").read_text())
     assert a == b
+
+
+def test_threshold_sweep_on_validation(synth, unet_ckpt, tmp_path):
+    import importlib.util
+    import json
+    import shutil
+
+    import pandas as pd
+
+    archive, df = synth
+    spec = importlib.util.spec_from_file_location("threshold_sweep", "scripts/threshold_sweep.py")
+    ts = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ts)
+    df = df.copy()
+    df["split"] = "val"
+    man = tmp_path / "manifest.parquet"
+    df.to_parquet(man)
+    run = tmp_path / "unet"
+    run.mkdir()
+    shutil.copy(unet_ckpt, run / "best.pt")
+    out = tmp_path / "out"
+    base = ["--data", str(archive), "--manifest", str(man), "--out", str(out)]
+    ts.main(["--phase", "score", "--model", "unet", "--run", str(run), *base])
+    u = json.loads((out / "sweep_unet.json").read_text())
+    # stand-in detector: boxes from U-Net regions at the 0.5 pixel threshold
+    y = {"model": "yolov8n", "frames": []}
+    for f in u["frames"]:
+        bs = [
+            [x, yy, x + w, yy + h, min(f["score"], 1.0)]
+            for x, yy, w, h, _, _ in f["regions"]["0.5"]
+        ]
+        y["frames"].append({**{k: f[k] for k in ("seq", "fi", "y", "score")}, "boxes": bs})
+    (out / "sweep_yolov8n.json").write_text(json.dumps(y))
+    ts.main(
+        [
+            "--phase",
+            "sweep",
+            "--yolo",
+            str(out / "sweep_yolov8n.json"),
+            "--unet",
+            str(out / "sweep_unet.json"),
+            *base,
+        ]
+    )
+    sw = pd.read_csv(out / "threshold_sweep.csv")
+    assert set(sw["pipeline"]) == {"yolo", "yolo+unet", "unet"}
+    assert sw["event_recall"].between(0, 1).all()
+    picks = pd.read_csv(out / "threshold_picks.csv")
+    assert len(picks) == 3 * len(ts.BUDGETS)
+    assert (out / "thresholds_deploy.yaml").exists()

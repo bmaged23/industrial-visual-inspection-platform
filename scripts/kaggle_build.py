@@ -45,6 +45,9 @@ STAGES = {
     "vi-cpu-pc-calib": ("pc_calib", "VI CPU PC Calib", False, True),
     **{f"vi-cpu-pc-{k}": ("pc_shards", f"VI CPU PC {k}", False, True) for k in range(5)},
     "vi-cpu-pc-merge": ("pc_merge", "VI CPU PC Merge", False, True),
+    **{f"vi-thr-yolo-{i}": ("thr_score", f"VI Thr YOLO {i}", False, True) for i in range(2)},
+    **{f"vi-thr-unet-{i}": ("thr_score", f"VI Thr UNet {i}", False, True) for i in range(3)},
+    "vi-thr-sweep": ("thr_sweep", "VI Thr Sweep", False, True),
 }
 ENV = {
     "vi-gpu-effad": {"VI_MODELS": "efficientad"},
@@ -66,6 +69,8 @@ ENV = {
     "vi-gpu-final4": {"VI_MODELS": "patchcore,efficient_ad,unet,yolov8n"},
     **{f"vi-cpu-pc-{k}": {"VI_PC_SESSION": str(k), "VI_PC_CONDS": "clean"} for k in range(5)},
     "vi-cpu-pc-merge": {"VI_PC_CONDS": "clean"},
+    **{f"vi-thr-yolo-{i}": {"VI_MODEL": "yolov8n", "VI_SHARD": f"{i}/2"} for i in range(2)},
+    **{f"vi-thr-unet-{i}": {"VI_MODEL": "unet", "VI_SHARD": f"{i}/3"} for i in range(3)},
 }
 POST = [k for k in STAGES if k.startswith("vi-post-")]
 EXTRA_SOURCES = {"vi-post-effad": ["vi-gpu-effad"]}  # vi-eval drops Anomalib .ckpt files
@@ -152,6 +157,13 @@ def main():
             + ([f"{a.user}/vi-gpu-anom"] if stage in ("pc_calib", "pc_shards") else [])
             + ([f"{a.user}/vi-cpu-pc-calib"] if stage in ("pc_shards", "pc_merge") else [])
             + ([f"{a.user}/vi-cpu-pc-{k}" for k in range(5)] if stage == "pc_merge" else [])
+            + ([f"{a.user}/vi-final-a", f"{a.user}/vi-final-b"] if stage == "thr_score" else [])
+            + (
+                [f"{a.user}/vi-thr-yolo-{i}" for i in range(2)]
+                + [f"{a.user}/vi-thr-unet-{i}" for i in range(3)]
+                if stage == "thr_sweep"
+                else []
+            )
             + ([f"{a.user}/{k}" for k in POST] if stage == "final" else [])
             + [f"{a.user}/{k}" for k in EXTRA_SOURCES.get(slug, [])],
             "competition_sources": [],
