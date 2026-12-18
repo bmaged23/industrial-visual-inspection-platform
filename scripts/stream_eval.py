@@ -25,6 +25,7 @@ are frozen from validation and only read here; --calibrate-pixel is refused. Out
 
 import argparse
 import json
+import os
 import time
 from pathlib import Path
 
@@ -457,6 +458,11 @@ def main(argv=None):
     t = load(thr_path, a.model) if thr_path.exists() else {}
     if t.get("image") is None:
         raise SystemExit(f"{a.model}: no frozen image threshold; run calibrate.py first")
+    if os.environ.get("OMP_NUM_THREADS"):  # some libraries (ultralytics) raise it on import
+        import torch
+
+        torch.set_num_threads(int(os.environ["OMP_NUM_THREADS"]))
+        cv2.setNumThreads(int(os.environ["OMP_NUM_THREADS"]))
     if a.merge_frame_shards:  # no model needed: everything model-side is in the shards
         from types import SimpleNamespace
 

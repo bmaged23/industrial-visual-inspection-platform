@@ -8,6 +8,7 @@ coordinates, boxes and per-stage timings. Thresholds come from ``configs/thresho
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -109,6 +110,10 @@ class YoloBackend:
 
         self.model_name = "yolov8n"
         self.model = YOLO(str(weights))
+        if os.environ.get("OMP_NUM_THREADS"):  # ultralytics sets its own thread count
+            import torch
+
+            torch.set_num_threads(int(os.environ["OMP_NUM_THREADS"]))
         self.imgsz, self.device = int(imgsz), device
         self.input_size = (self.imgsz, self.imgsz)
 
