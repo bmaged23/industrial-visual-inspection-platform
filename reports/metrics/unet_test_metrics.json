@@ -1,0 +1,40 @@
+{
+  "model": "unet",
+  "split": "test",
+  "frozen_from": "validation",
+  "image_threshold": 0.007622173056006432,
+  "pixel_threshold": 0.7217024236550329,
+  "aupro_score_range_from_val": [
+    6.42908573600387e-11,
+    0.985594136548076
+  ],
+  "condition": "clean",
+  "frames": 13399,
+  "frame_auroc": 0.9903962450156703,
+  "frame_auprc": 0.9513615899489355,
+  "aupro_5": 0.9595105677155522,
+  "aupro_30": 0.9825743481477891,
+  "recall_at_threshold": 1.0,
+  "precision_at_threshold": 0.04826127198201772,
+  "false_positive_rate_at_threshold": 0.5522479668559153,
+  "event_recall": 1.0,
+  "event_precision": 0.005434782608695652,
+  "event_f1": 0.010810810810810811,
+  "events_predicted": 3680,
+  "events_true": 20,
+  "events_matched": 20,
+  "false_events": 3660,
+  "monitored_minutes": 7.443888888888889,
+  "false_events_per_minute": 491.6784834689156,
+  "temporal_only": false,
+  "match_iou_min": 0.3,
+  "frame_auroc_ci95": [
+    0.9855420655088163,
+    0.996166613760019
+  ],
+  "frame_auprc_ci95": [
+    0.9480981668686369,
+    0.9695176697795382
+  ],
+  "bootstrap_resamples": 897
+}

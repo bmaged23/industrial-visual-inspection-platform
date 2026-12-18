@@ -1,0 +1,4 @@
+model,status,frames,frame_auroc,frame_auprc,aupro_5,aupro_30,event_recall,event_precision,event_f1,false_events_per_minute,events_predicted,events_true,events_matched,temporal_only,eligible,score,gates_passed,gate_event_recall,gate_aupro_5,gate_event_precision,gate_false_events_per_min,rank
+patchcore,ok,13412,0.4209268289914148,0.01063578849495516,0.023075681000834482,0.08404378729895282,0.038461538461538464,0.0008992805755395684,0.001757469244288225,149.10527885475693,1112,26,1,False,True,0.022487175799973644,False,False,False,False,False,1
+yolov8n,ok,13412,0.9102074925764524,0.7755283883630792,,,0.5,0.001983218916857361,0.003950767360583498,877.9898598270205,6555,26,13,False,False,,False,False,,False,False,2
+

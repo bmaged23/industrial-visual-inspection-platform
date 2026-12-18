@@ -1,0 +1,31 @@
+models:
+  patchcore:
+    image: 1.316847801208496
+    target_recall: 0.95
+    val_recall: 0.953757225433526
+    val_precision: 0.01748622297583722
+    status: ok
+    calibrated_on: validation
+    frozen_utc: '2026-12-18T01:19:01.593401+00:00'
+    evidence: /kaggle/working/vi/runs/patchcore/seed42/val_scores.parquet
+    pixel: 2.1425146386120186
+    val_dice: 0.027483500261962703
+    val_normal_pixel_fpr: 0.009767448871227434
+    max_normal_fpr: 0.01
+    calibration_frames:
+      defect: 173
+      normal: 400
+    pixel_evidence: stream_eval val, seed 42
+    aupro_range:
+    - 0.382066935300827
+    - 2.4891186245441563
+  yolov8n:
+    image: 0.0
+    target_recall: 0.95
+    val_recall: 1.0
+    val_precision: 0.012898896510587534
+    status: ok
+    calibrated_on: validation
+    frozen_utc: '2026-12-18T01:28:19.817788+00:00'
+    evidence: /kaggle/working/vi/runs/yolov8n/seed42/val_scores.parquet
+

@@ -1,0 +1,42 @@
+models:
+  efficient_ad:
+    image: 0.06740593910217285
+    target_recall: 0.95
+    val_recall: 0.953757225433526
+    val_precision: 0.012750173866007264
+    status: ok
+    calibrated_on: validation
+    frozen_utc: '2026-12-18T01:19:00.929649+00:00'
+    evidence: /kaggle/working/vi/runs/efficient_ad/seed42/val_scores.parquet
+    pixel: 0.672339553100141
+    val_dice: 0.0
+    val_normal_pixel_fpr: 0.007674584632249666
+    max_normal_fpr: 0.01
+    calibration_frames:
+      defect: 173
+      normal: 400
+    pixel_evidence: stream_eval val, seed 42
+    aupro_range:
+    - -0.028948107734322548
+    - 1.090065632045338
+  unet:
+    image: 0.007622173056006432
+    target_recall: 0.95
+    val_recall: 0.953757225433526
+    val_precision: 0.015114042319318495
+    status: ok
+    calibrated_on: validation
+    frozen_utc: '2026-12-18T01:26:15.705883+00:00'
+    evidence: /kaggle/working/vi/runs/unet/seed42/val_scores.parquet
+    pixel: 0.7217024236550329
+    val_dice: 0.6442091374224055
+    val_normal_pixel_fpr: 0.003224665136514679
+    max_normal_fpr: 0.01
+    calibration_frames:
+      defect: 173
+      normal: 400
+    pixel_evidence: stream_eval val, seed 42
+    aupro_range:
+    - 6.42908573600387e-11
+    - 0.985594136548076
+

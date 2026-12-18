@@ -2,20 +2,44 @@
 
 Values: DONE / IN PROGRESS / FAILED / BLOCKED / NOT STARTED.
 
-"Code done" means implemented and tested on the **synthetic** fixture (`data/synthetic.py`) on a
-CPU cloud sandbox. No model has been trained on TSFabrics yet, so no milestone that needs real
-results is DONE. Numbers from smoke runs are not results and must never be reported.
+Updated 2026-12-18. All six models are trained on TSFabrics (Kaggle) and evaluated on the full
+validation split (13,412 frames, cleaned labels) and once on the sealed test split (13,399 frames,
+6 sequences), clean and under five moderate corruptions. Every threshold was frozen on validation.
+Comparison page: https://claude.ai/artifact/EGiTvXpa2qdQh6Kc6axsYL ; numbers in
+`reports/metrics/model_comparison.csv` and `reports/metrics/<model>_*`.
+
+## Results (real data)
+
+| Model | Val AUROC | Val AP | Test AUROC [95% CI] | Test AP | Test AUPRO@5% | Worst-corruption test AUROC |
+|---|---|---|---|---|---|---|
+| ResNet-18 | 0.9171 | 0.8400 | 0.8211 [0.406, 1.000] | 0.7607 | n/a | 0.5447 |
+| PaDiM | 0.8495 | 0.3449 | 0.7253 [0.282, 0.899] | 0.4169 | 0.4900 | 0.6234 |
+| U-Net | 0.8111 | 0.5724 | 0.9904 [0.986, 0.996] | 0.9514 | 0.9595 | 0.7398 |
+| EfficientAD | 0.3373 | 0.0092 | 0.4394 [0.234, 0.757] | 0.0238 | 0.0000 | 0.3503 |
+| PatchCore | 0.4209 | 0.0106 | 0.5934 [0.252, 0.849] | 0.0306 | 0.0523 | 0.4228 |
+| YOLOv8n | 0.9102 | 0.7755 | 0.9983 [0.996, 0.999] | 0.9372 | n/a | 0.9562 |
+
+Findings that block deployment as-is:
+- The 95%-recall image-threshold rule picks thresholds that are far too low (YOLOv8n: 0.0, since
+  some defect frames get no box). On test, YOLOv8n flags every frame and U-Net/PaDiM about half
+  of normal frames; every model but ResNet-18 raises 130-490 false events per minute. Ranking metrics are not
+  affected. Thresholds and post-processing must be re-chosen on validation (e.g. a false-alarm
+  budget) before any deployment decision on alarms.
+- Supervised models score much higher on test than on validation; validation is the
+  conservative estimate. Test has only 6 sequences, so intervals are wide for weaker models.
+- PatchCore and EfficientAD are near or below chance on both splits.
+- Motion blur is the weakest corruption for every model.
 
 | Milestone | Status | Evidence or next step |
 |---|---|---|
-| M1.1 Dataset verification | IN PROGRESS | `reports/data_qa/`. Left: MD5, image decode, cutline masks, 30-frame review, 30 FPS clip (needs the 9.2 GB zip on Kaggle CPU) |
+| M1.1 Dataset verification | DONE | `reports/data_qa/`: MD5 verified, 100,447 PNGs decoded, label cleaning rule approved and applied |
 | M1.2 Manifest and split | IN PROGRESS | `configs/split.yaml` proposed. Freeze after M1.1. Left: near-duplicate check, DVC |
 | M1.3 Shared loaders | IN PROGRESS (code done) | `data/loaders.py`, `data/frames.py`, YOLO boxes in `localization.py`; `tests/unit/test_models.py` |
-| M1.4–M1.5 Supervised models | BLOCKED (code done) | `scripts/train.py` for resnet18, unet, yolov8n; smoke runs pass on CPU. Full training needs GPU (Kaggle/Colab) and the dataset |
-| M2 Anomaly models | BLOCKED (code done) | PaDiM and PatchCore native (`models/anomaly.py`), EfficientAD via Anomalib 2.9 (`models/anomalib_adapter.py`); smoke runs pass. Full fits need GPU and data |
+| M1.4–M1.5 Supervised models | DONE | Trained on Kaggle T4 (ResNet-18, U-Net, YOLOv8n), with GPU-budget caps on training frames and epochs; see the comparison page |
+| M2 Anomaly models | DONE | PaDiM (CPU, all 63,627 normals), PatchCore (coreset of 999 frames), EfficientAD (10k steps, raw scores). PatchCore and EfficientAD near chance |
 | M3 Localization, severity, events | IN PROGRESS (code done) | `postprocess.py`, `events.py`, `render.py`; tests for empty, multi-component, overlapping, full-frame masks, cutline-only frames, coordinate roundtrip, tracker. Left: ground-truth event annotation protocol and manual verification |
-| M4 Evaluation | BLOCKED (code done) | `evaluation/`, `scripts/evaluate.py`, `scripts/calibrate.py`; needs real model outputs |
-| M5 Robustness | BLOCKED (code done) | `robustness.py`, `scripts/corrupt.py`; needs candidates |
+| M4 Evaluation | DONE (thresholds need rework) | Val + sealed test for all six models (`reports/metrics/`). Image-threshold rule must be revised before alarms are trusted |
+| M5 Robustness | DONE | Five moderate corruptions on test for all six models (`reports/metrics/<model>_test_robustness.csv`) |
 | M6 Optimization and video | BLOCKED (code done) | ONNX export + parity tested (U-Net, max map diff < 1e-3), `scripts/benchmark.py`, `scripts/video.py`. TensorRT/OpenVINO not attempted. Needs trained winner and target hardware |
 | M7.1 API and dashboard | IN PROGRESS (code done) | `api/app.py`, `api/worker.py`, `dashboard.py`; API, backpressure and degraded-state tests pass |
 | M7.2 Docker and Compose | IN PROGRESS | `deploy/`. Not built yet: the cloud sandbox has no Docker. CI builds and smoke-runs the image |

@@ -1,0 +1,10 @@
+{
+  "event_recall": 1.0,
+  "event_precision": 0.2736842105263158,
+  "event_f1": 0.42975206611570255,
+  "false_events_per_minute": 9.260363853265732,
+  "events_predicted": 95,
+  "events_true": 26,
+  "events_matched": 26,
+  "temporal_only": true
+}

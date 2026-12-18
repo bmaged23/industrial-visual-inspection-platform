@@ -1,0 +1,4 @@
+model,status,frames,frame_auroc,frame_auprc,aupro_5,aupro_30,event_recall,event_precision,event_f1,false_events_per_minute,events_predicted,events_true,events_matched,temporal_only,eligible,score,gates_passed,gate_event_recall,gate_aupro_5,gate_event_precision,gate_false_events_per_min,rank
+unet,ok,13412,0.8111720625739244,0.5715926598485541,0.6812380165771551,0.7347256462777565,0.4230769230769231,0.002055306427503737,0.004090740052063964,716.8058455114822,5352,26,11,False,True,0.3740132354894165,False,False,False,False,False,1
+efficient_ad,ok,13412,0.337290812265565,0.009179535790645506,0.0032355433943505214,0.16091640137869367,0.0,0.0,0.0,127.7661795407098,952,26,0,False,True,0.0009706630183051564,False,False,False,False,False,2
+
