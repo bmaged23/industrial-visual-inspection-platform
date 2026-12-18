@@ -362,3 +362,19 @@ def test_threshold_sweep_on_validation(synth, unet_ckpt, tmp_path):
     picks = pd.read_csv(out / "threshold_picks.csv")
     assert len(picks) == 3 * len(ts.BUDGETS)
     assert (out / "thresholds_deploy.yaml").exists()
+    ts.main(
+        [
+            "--phase",
+            "sweep",
+            "--tracker-grid",
+            "--yolo",
+            str(out / "sweep_yolov8n.json"),
+            "--unet",
+            str(out / "sweep_unet.json"),
+            *base,
+        ]
+    )
+    tr = pd.read_csv(out / "tracker_sweep.csv")
+    assert set(tr["pipeline"]) == {"yolo", "yolo+unet"}
+    assert len(set(tr["confirm_window"])) > 1
+    assert len(pd.read_csv(out / "tracker_picks.csv")) == 2 * len(ts.BUDGETS)

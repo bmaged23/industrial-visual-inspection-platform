@@ -89,7 +89,7 @@ def score(a, val, out):
     say(f"wrote {out}")
 
 
-def replay(frames, flag, dets_of, temporal_only=False):
+def replay(frames, flag, dets_of, cfg=None):
     """Tracker over frames in order. flag(i) -> bool; dets_of(i) -> detection tuples
     (x1, y1, x2, y2, score, severity, area_percent)."""
     events, tracker, cur = [], None, None
@@ -97,7 +97,7 @@ def replay(frames, flag, dets_of, temporal_only=False):
         if f["seq"] != cur:
             if tracker:
                 events += [e for e in tracker.close() if e.confirmed]
-            tracker = EventTracker(f["seq"], "sweep", "sweep", TrackerConfig(fps=FPS))
+            tracker = EventTracker(f["seq"], "sweep", "sweep", cfg or TrackerConfig(fps=FPS))
             cur = f["seq"]
         ds = []
         if flag(i):
@@ -156,7 +156,7 @@ def sweep(a, val):
 
     rows = []
 
-    def record(pipe, t, p, amin, flags, ev):
+    def record(pipe, t, p, amin, flags, ev, extra=None):
         m = match_events(ev, gt, MatchConfig())
         # Diagnostics: time overlap only (any box), and GT events with >= 1 flagged frame.
         mt = match_events(ev, gt, MatchConfig(iou_min=0.0))
@@ -165,6 +165,7 @@ def sweep(a, val):
         tp = int((flags & (lab == 1)).sum())
         rows.append(
             {
+                **(extra or {}),
                 "pipeline": pipe,
                 "image_threshold": t,
                 "pixel_threshold": p,
@@ -185,6 +186,9 @@ def sweep(a, val):
         )
 
     t0 = time.time()
+    if a.tracker_grid:
+        tracker_sweep(a, y, ys, grid, ybox, ureg, record, rows, t0)
+        return
     for t in grid(ys):
         flags = ys >= t
         ev = replay(y, lambda i, f=flags: f[i], lambda i, t=t: ybox(i, t))
@@ -261,6 +265,59 @@ def sweep(a, val):
     say(f"sweep done: {len(df)} settings, meta {meta}")
 
 
+# (confirm_hits, confirm_window, max_gap, centroid_max_px); the first is the current default.
+TRACKER_GRID = [
+    (2, 3, 3, 80.0),
+    (1, 1, 3, 80.0),
+    (2, 5, 3, 80.0),
+    (2, 10, 10, 80.0),
+    (2, 5, 5, 200.0),
+    (2, 10, 10, 200.0),
+    (3, 10, 10, 200.0),
+    (1, 1, 10, 200.0),
+]
+
+
+def tracker_sweep(a, y, ys, grid, ybox, ureg, record, rows, t0):
+    """Event-tracker settings x YOLO thresholds (>= 0.2), YOLO alone and YOLO + U-Net regions
+    (pixel 0.95, regions >= 1024 px). Validation only; writes tracker_sweep.csv/_picks.csv."""
+    for hits, win, gap, cmax in TRACKER_GRID:
+        cfg = TrackerConfig(
+            fps=FPS, confirm_hits=hits, confirm_window=win, max_gap=gap, centroid_max_px=cmax
+        )
+        extra = {"confirm_hits": hits, "confirm_window": win, "max_gap": gap, "centroid_px": cmax}
+        for t in [t for t in grid(ys) if t >= 0.2]:
+            flags = ys >= t
+            ev = replay(y, lambda i, f=flags: f[i], lambda i, t=t: ybox(i, t), cfg)
+            record("yolo", t, None, None, flags, ev, extra)
+            ev = replay(
+                y,
+                lambda i, f=flags: f[i],
+                lambda i, t=t: ureg(i, 0.95, 1024, ys[i]) or ybox(i, t),
+                cfg,
+            )
+            record("yolo+unet", t, 0.95, 1024, flags, ev, extra)
+        say(f"tracker {extra} done ({time.time() - t0:.0f}s)")
+    df = pd.DataFrame(rows)
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    df.to_csv(out / "tracker_sweep.csv", index=False)
+    picks = []
+    for pipe in ("yolo", "yolo+unet"):
+        d = df[df["pipeline"] == pipe]
+        for b in BUDGETS:
+            ok = d[d["false_events_per_hour"] <= b]
+            if ok.empty:
+                picks.append({"pipeline": pipe, "budget_per_hour": b, "feasible": False})
+                continue
+            best = ok.sort_values(
+                ["event_recall", "frame_recall", "frame_fpr"], ascending=[False, False, True]
+            ).iloc[0]
+            picks.append({"budget_per_hour": b, "feasible": True, **best.to_dict()})
+    pd.DataFrame(picks).to_csv(out / "tracker_picks.csv", index=False)
+    say(f"tracker sweep done: {len(df)} settings")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -275,6 +332,9 @@ def main(argv=None):
     ap.add_argument("--unet", help="phase-1 output for U-Net")
     ap.add_argument("--out", default="reports/thresholds")
     ap.add_argument("--shard", help="i/n: score the i-th of n contiguous slices of frames")
+    ap.add_argument(
+        "--tracker-grid", action="store_true", help="sweep event-tracker settings instead"
+    )
     ap.add_argument("--max-frames", type=int, help="debug: first N frames per sequence")
     a = ap.parse_args(argv)
     man = pd.read_parquet(a.manifest)

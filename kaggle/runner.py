@@ -1064,16 +1064,9 @@ def stage_thr_sweep():
         spec["unet"],
         "--out",
         out,
+        "--tracker-grid",
     )
-    print_files(
-        [
-            out / "threshold_picks.csv",
-            out / "threshold_picks_time_overlap.csv",
-            out / "threshold_sweep_meta.json",
-            out / "thresholds_deploy.yaml",
-            out / "threshold_sweep.csv",
-        ]
-    )
+    print_files([out / "tracker_picks.csv", out / "tracker_sweep.csv"])
 
 
 def main():
