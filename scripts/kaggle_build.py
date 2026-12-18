@@ -48,6 +48,7 @@ STAGES = {
     **{f"vi-thr-yolo-{i}": ("thr_score", f"VI Thr YOLO {i}", False, True) for i in range(2)},
     **{f"vi-thr-unet-{i}": ("thr_score", f"VI Thr UNet {i}", False, True) for i in range(3)},
     "vi-thr-sweep": ("thr_sweep", "VI Thr Sweep", False, True),
+    "vi-deploy": ("deploy", "VI Deploy", False, True),
 }
 ENV = {
     "vi-gpu-effad": {"VI_MODELS": "efficientad"},
@@ -157,7 +158,11 @@ def main():
             + ([f"{a.user}/vi-gpu-anom"] if stage in ("pc_calib", "pc_shards") else [])
             + ([f"{a.user}/vi-cpu-pc-calib"] if stage in ("pc_shards", "pc_merge") else [])
             + ([f"{a.user}/vi-cpu-pc-{k}" for k in range(5)] if stage == "pc_merge" else [])
-            + ([f"{a.user}/vi-final-a", f"{a.user}/vi-final-b"] if stage == "thr_score" else [])
+            + (
+                [f"{a.user}/vi-final-a", f"{a.user}/vi-final-b"]
+                if stage in ("thr_score", "deploy")
+                else []
+            )
             + (
                 [f"{a.user}/vi-thr-yolo-{i}" for i in range(2)]
                 + [f"{a.user}/vi-thr-unet-{i}" for i in range(3)]

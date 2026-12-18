@@ -1,0 +1,17 @@
+# Deployed pipeline (src/visioninspect/pipeline.py). Picked on validation only
+# (reports/thresholds/recommended_alarm.yaml): 18 of 26 val events, 2 false events (~16/hour).
+model_version: yolov8n+unet-seed42
+yolo_threshold: 0.60          # YOLOv8n box confidence that flags a frame
+yolo_input_hw: [512, 640]     # ONNX input for 800 x 640 frames (Ultralytics rect letterbox)
+run_unet: true                # U-Net outlines on flagged frames only; alarms come from YOLO
+unet_pixel_threshold: 0.95
+unet_min_region_px: 1024
+unet_input_size: [640, 512]   # width, height
+tracker:
+  confirm_hits: 3             # alarm after 3 detections ...
+  confirm_window: 10          # ... within 10 frames
+  max_gap: 10                 # an event ends after 10 frames with no detection
+  centroid_max_px: 200        # link detections up to 200 px apart (fabric moves fast)
+  iou_min: 0.1
+  fast_critical: true         # a box over 0.5% of the frame alarms at once
+  fps: 30

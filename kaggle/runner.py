@@ -1069,6 +1069,37 @@ def stage_thr_sweep():
     print_files([out / "tracker_picks.csv", out / "tracker_sweep.csv"])
 
 
+def stage_deploy():
+    """CPU. Export YOLOv8n + U-Net to ONNX, parity, CPU speed, whole-validation replay of the
+    deployed pipeline. ONNX files stay in this kernel's output (artifacts/deploy)."""
+    pip_install("ultralytics>=8.3", "onnx>=1.16", "onnxruntime>=1.18")
+    environment()
+    archive = attach_data()
+    copy_runs("/kaggle/input/**/vi/runs/*/seed*", ["yolov8n", "unet"])
+    rep = REPO / "reports/deploy"
+    py_env(
+        {"OMP_NUM_THREADS": "4", "MKL_NUM_THREADS": "4"},
+        "deploy_build",
+        "--yolo-run",
+        REPO / "runs/yolov8n" / f"seed{SEED}",
+        "--unet-run",
+        REPO / "runs/unet" / f"seed{SEED}",
+        "--data",
+        archive,
+        "--deploy",
+        "configs/deploy.yaml",
+        "--out",
+        REPO / "artifacts/deploy",
+        "--reports",
+        rep,
+        "--threads",
+        "4",
+    )
+    for f in sorted((REPO / "artifacts/deploy").glob("*")):
+        log(f"artifact {f.name}: {f.stat().st_size / 2**20:.1f} MB")
+    print_files([rep / "deploy_report.json"])
+
+
 def main():
     stage = sys.argv[1]
     t0 = time.time()

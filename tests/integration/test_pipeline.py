@@ -106,7 +106,7 @@ def test_api_endpoints(synth, unet_ckpt):
     archive, df = synth
     p = Predictor(TorchBackend("unet", unet_ckpt), "unet-test", Thresholds(0.0, 0.5))
     c = TestClient(create_app(p))
-    assert c.get("/ready").json() == {"ready": True}
+    assert c.get("/ready").json()["ready"] is True
     assert c.get("/version").json()["model_version"] == "unet-test"
     img = FrameStore(archive).image(df.iloc[0]["image_path"])
     png = cv2.imencode(".png", img)[1].tobytes()
@@ -378,3 +378,162 @@ def test_threshold_sweep_on_validation(synth, unet_ckpt, tmp_path):
     assert set(tr["pipeline"]) == {"yolo", "yolo+unet"}
     assert len(set(tr["confirm_window"])) > 1
     assert len(pd.read_csv(out / "tracker_picks.csv")) == 2 * len(ts.BUDGETS)
+
+
+class _FakeScreen:
+    """Stand-in YOLOv8n: a fixed box on chosen frames, scored conf."""
+
+    name = "fake"
+
+    def __init__(self, hits, conf=0.7):
+        self.hits, self.conf, self.i = set(hits), conf, -1
+
+    def __call__(self, gray):
+        self.i += 1
+        if self.i in self.hits:
+            return self.conf, None, [((10.0, 10.0, 14.0, 14.0), self.conf)]
+        return 0.0, None, []
+
+
+def test_deploy_config_matches_recommended_setting():
+    from visioninspect.pipeline import DeployConfig
+
+    cfg = DeployConfig.from_yaml("configs/deploy.yaml")
+    assert cfg.yolo_threshold == 0.60 and cfg.yolo_input_hw == (512, 640)
+    t = cfg.tracker
+    assert (t.confirm_hits, t.confirm_window, t.max_gap, t.centroid_max_px) == (3, 10, 10, 200)
+
+
+def test_deploy_pipeline_alarm_and_outlines(synth, unet_ckpt):
+    from visioninspect.pipeline import DeployConfig, InspectionPipeline
+
+    archive, df = synth
+    img = FrameStore(archive).image(df.iloc[0]["image_path"])
+    cfg = DeployConfig(unet_min_region_px=1, unet_pixel_threshold=0.0)
+    calls = []
+    unet = TorchBackend("unet", unet_ckpt)
+    pipe = InspectionPipeline(_FakeScreen({0, 4, 8}), unet, cfg)
+    orig = pipe.outlines
+    pipe.outlines = lambda g: calls.append(1) or orig(g)
+    outs = [pipe.process(img, "s1") for _ in range(12)]
+    assert [o["frame_index"] for o in outs] == list(range(12))
+    assert [o["flagged"] for o in outs].count(True) == 3 and len(calls) == 3  # U-Net on flagged
+    assert outs[4]["regions"] and "outline" in outs[4]["regions"][0]
+    fired = [
+        i for i, o in enumerate(outs) if any(a["type"] == "event_confirmed" for a in o["alerts"])
+    ]
+    assert fired == [8]  # 3 detections within 10 frames
+    ev = pipe.close("s1")
+    assert len(ev) == 1 and ev[0].confirmed and ev[0].hits == 3
+    # the old 2-in-3 rule never confirms these scattered hits
+    from visioninspect.events import TrackerConfig
+
+    old = DeployConfig(run_unet=False, tracker=TrackerConfig())  # 2 hits in 3 frames, 80 px
+    p2 = InspectionPipeline(_FakeScreen({0, 4, 8}), None, old)
+    assert not any(p2.process(img, "s")["alerts"] for _ in range(12))
+
+
+def test_yolo_onnx_matches_ultralytics(tmp_path):
+    pytest.importorskip("onnxruntime")
+    pytest.importorskip("onnx")
+    ul = pytest.importorskip("ultralytics")
+    import shutil
+    from pathlib import Path
+
+    import numpy as np
+
+    from visioninspect.inference import YoloBackend
+    from visioninspect.pipeline import YoloOnnx, rect_shape
+
+    if not Path("yolov8n.pt").exists():
+        pytest.skip("pretrained yolov8n.pt not present")
+    shutil.copy("yolov8n.pt", tmp_path / "y.pt")
+    hw = rect_shape((640, 800))
+    assert hw == (512, 640)
+    f = ul.YOLO(str(tmp_path / "y.pt")).export(
+        format="onnx", imgsz=list(hw), opset=17, simplify=False, dynamic=False
+    )
+    tb, ob = YoloBackend(tmp_path / "y.pt", 640, "cpu"), YoloOnnx(f, hw)
+    rng = np.random.default_rng(0)
+    for _ in range(2):
+        g = (rng.random((640, 800)) * 40 + 100).astype(np.uint8)
+        for _ in range(6):
+            x, y = (int(v) for v in rng.integers(0, 560, 2))
+            cv2.rectangle(g, (x, y), (x + 80, y + 60), int(rng.integers(0, 255)), -1)
+        s1, _, b1 = tb(g)
+        s2, _, b2 = ob(g)
+        assert abs(s1 - s2) < 1e-4
+        top1 = max(b1, key=lambda b: b[1])[0]
+        top2 = max(b2, key=lambda b: b[1])[0]
+        assert np.allclose(top1, top2, atol=0.05)
+
+
+def test_api_inspect_endpoint(synth, unet_ckpt):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from visioninspect.api.app import create_app
+    from visioninspect.pipeline import DeployConfig, InspectionPipeline
+
+    archive, df = synth
+    img = FrameStore(archive).image(df.iloc[0]["image_path"])
+    png = cv2.imencode(".png", img)[1].tobytes()
+    pipe = InspectionPipeline(_FakeScreen({0, 1, 2}, conf=0.9), None, DeployConfig(run_unet=False))
+    c = TestClient(create_app(load_from_env=False, pipeline=pipe))
+    assert c.get("/ready").json() == {"ready": True, "mode": "pipeline"}
+    assert c.get("/version").json()["yolo_threshold"] == 0.60
+    alerts = []
+    for i in range(3):
+        r = c.post(
+            "/inspect",
+            files={"file": ("f.png", png, "image/png")},
+            data={"stream_id": "cam1", "frame_index": str(i)},
+        )
+        assert r.status_code == 200 and r.json()["flagged"]
+        alerts += r.json()["alerts"]
+    assert [a["type"] for a in alerts] == ["event_confirmed"]
+    assert c.post("/streams/cam1/close").json()["events"][0]["confirmed"]
+    assert "vi_events_confirmed_total 1.0" in c.get("/metrics").text
+    assert c.get("/events").json()
+
+
+def test_deploy_build_end_to_end(synth, unet_ckpt, tmp_path):
+    """Export, parity, speed and validation replay on synthetic data (pretrained YOLO stand-in)."""
+    pytest.importorskip("onnxruntime")
+    pytest.importorskip("ultralytics")
+    import importlib.util
+    import json
+    import shutil
+    from pathlib import Path
+
+    if not Path("yolov8n.pt").exists():
+        pytest.skip("pretrained yolov8n.pt not present")
+    archive, df = synth
+    df = df.copy()
+    df["split"] = "val"
+    man = tmp_path / "m.parquet"
+    df.to_parquet(man)
+    yr, ur = tmp_path / "yolo", tmp_path / "unet"
+    (yr / "train/weights").mkdir(parents=True)
+    ur.mkdir()
+    shutil.copy("yolov8n.pt", yr / "train/weights/best.pt")
+    shutil.copy(unet_ckpt, ur / "best.pt")
+    cfg = tmp_path / "d.yaml"
+    cfg.write_text(Path("configs/deploy.yaml").read_text().replace("[640, 512]", "[64, 64]"))
+    spec = importlib.util.spec_from_file_location("deploy_build", "scripts/deploy_build.py")
+    db = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(db)
+    rep = tmp_path / "rep"
+    db.main(
+        [
+            "--yolo-run", str(yr), "--unet-run", str(ur), "--data", str(archive),
+            "--manifest", str(man), "--deploy", str(cfg), "--out", str(tmp_path / "onnx"),
+            "--reports", str(rep), "--threads", "2", "--parity-frames", "6",
+            "--bench-frames", "4", "--max-frames", "60",
+        ]
+    )  # fmt: skip
+    r = json.loads((rep / "deploy_report.json").read_text())
+    assert r["export_yolo"]["status"] == "ok" and r["export_unet"]["status"] == "ok"
+    assert r["parity_yolo"]["max_score_abs_diff"] < 1e-3
+    assert r["parity_unet_map"]["max_map_abs_diff"] < 1e-3
+    assert r["val_replay"]["frames"] == 60 and "yolov8n_onnx" in r["speed_cpu"]
