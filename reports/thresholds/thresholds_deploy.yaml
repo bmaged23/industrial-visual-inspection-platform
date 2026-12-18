@@ -15,6 +15,9 @@ picks:
   events_true: 26.0
   false_events: 0.0
   false_events_per_hour: 0.0
+  event_recall_time: 0.038461538461538464
+  false_events_time_per_hour: 0.0
+  events_any_frame_flagged: 0.38461538461538464
 - budget_per_hour: 5
   feasible: true
   pipeline: yolo
@@ -30,6 +33,9 @@ picks:
   events_true: 26.0
   false_events: 0.0
   false_events_per_hour: 0.0
+  event_recall_time: 0.038461538461538464
+  false_events_time_per_hour: 0.0
+  events_any_frame_flagged: 0.38461538461538464
 - budget_per_hour: 20
   feasible: true
   pipeline: yolo
@@ -45,6 +51,9 @@ picks:
   events_true: 26.0
   false_events: 1.0
   false_events_per_hour: 8.052490307187593
+  event_recall_time: 0.23076923076923078
+  false_events_time_per_hour: 8.052490307187593
+  events_any_frame_flagged: 0.5769230769230769
 - budget_per_hour: 60
   feasible: true
   pipeline: yolo
@@ -60,6 +69,9 @@ picks:
   events_true: 26.0
   false_events: 1.0
   false_events_per_hour: 8.052490307187593
+  event_recall_time: 0.23076923076923078
+  false_events_time_per_hour: 8.052490307187593
+  events_any_frame_flagged: 0.5769230769230769
 - budget_per_hour: 1
   feasible: true
   pipeline: yolo+unet
@@ -75,6 +87,9 @@ picks:
   events_true: 26.0
   false_events: 0.0
   false_events_per_hour: 0.0
+  event_recall_time: 0.15384615384615385
+  false_events_time_per_hour: 0.0
+  events_any_frame_flagged: 0.5769230769230769
 - budget_per_hour: 5
   feasible: true
   pipeline: yolo+unet
@@ -90,6 +105,9 @@ picks:
   events_true: 26.0
   false_events: 0.0
   false_events_per_hour: 0.0
+  event_recall_time: 0.15384615384615385
+  false_events_time_per_hour: 0.0
+  events_any_frame_flagged: 0.5769230769230769
 - budget_per_hour: 20
   feasible: true
   pipeline: yolo+unet
@@ -105,6 +123,9 @@ picks:
   events_true: 26.0
   false_events: 1.0
   false_events_per_hour: 8.052490307187593
+  event_recall_time: 0.23076923076923078
+  false_events_time_per_hour: 8.052490307187593
+  events_any_frame_flagged: 0.5769230769230769
 - budget_per_hour: 60
   feasible: true
   pipeline: yolo+unet
@@ -120,6 +141,9 @@ picks:
   events_true: 26.0
   false_events: 6.0
   false_events_per_hour: 48.31494184312556
+  event_recall_time: 0.2692307692307692
+  false_events_time_per_hour: 48.31494184312556
+  events_any_frame_flagged: 0.6923076923076923
 - budget_per_hour: 1
   feasible: false
   pipeline: unet
@@ -135,6 +159,9 @@ picks:
   events_true: null
   false_events: null
   false_events_per_hour: null
+  event_recall_time: null
+  false_events_time_per_hour: null
+  events_any_frame_flagged: null
 - budget_per_hour: 5
   feasible: false
   pipeline: unet
@@ -150,6 +177,9 @@ picks:
   events_true: null
   false_events: null
   false_events_per_hour: null
+  event_recall_time: null
+  false_events_time_per_hour: null
+  events_any_frame_flagged: null
 - budget_per_hour: 20
   feasible: true
   pipeline: unet
@@ -165,6 +195,9 @@ picks:
   events_true: 26.0
   false_events: 1.0
   false_events_per_hour: 8.052490307187593
+  event_recall_time: 0.11538461538461539
+  false_events_time_per_hour: 8.052490307187593
+  events_any_frame_flagged: 0.46153846153846156
 - budget_per_hour: 60
   feasible: true
   pipeline: unet
@@ -180,4 +213,7 @@ picks:
   events_true: 26.0
   false_events: 6.0
   false_events_per_hour: 48.31494184312556
+  event_recall_time: 0.19230769230769232
+  false_events_time_per_hour: 40.26245153593796
+  events_any_frame_flagged: 0.7307692307692307
 
