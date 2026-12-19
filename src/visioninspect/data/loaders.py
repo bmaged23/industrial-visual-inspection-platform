@@ -20,10 +20,8 @@ import torch
 from torch.utils.data import Dataset, WeightedRandomSampler
 
 from ..localization import Letterbox
+from .constants import IMAGENET_MEAN, IMAGENET_STD
 from .frames import FrameStore
-
-IMAGENET_MEAN = (0.485, 0.456, 0.406)
-IMAGENET_STD = (0.229, 0.224, 0.225)
 
 
 @dataclass(frozen=True)

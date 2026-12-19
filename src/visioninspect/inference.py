@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .data.loaders import IMAGENET_MEAN, IMAGENET_STD
+from .data.constants import IMAGENET_MEAN, IMAGENET_STD
 from .localization import Letterbox
 from .models.contract import Prediction
 from .postprocess import PostprocessConfig, localize
