@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .provenance import environment
+from visioninspect.mlops.provenance import environment
 
 
 def export_onnx(model_name: str, backend, path: str | Path, opset: int = 17) -> dict:
@@ -55,7 +55,7 @@ def export_onnx(model_name: str, backend, path: str | Path, opset: int = 17) -> 
 
 def parity(torch_backend, onnx_backend, frames: list[np.ndarray]) -> dict:
     """Max absolute score and map differences between backends on the same inputs."""
-    from .inference import preprocess
+    from visioninspect.inference.backends import preprocess
 
     ds, dm = [], []
     for g in frames:

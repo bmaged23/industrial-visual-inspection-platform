@@ -60,8 +60,8 @@ def main(argv=None):
         ort.preload_dlls()  # use CUDA/cuDNN from pip nvidia-* wheels (e.g. torch's) if present
     except Exception as e:
         say(f"preload_dlls: {e}")
-    from visioninspect.inference import OnnxBackend, Predictor, Thresholds
-    from visioninspect.pipeline import DeployConfig, InspectionPipeline, YoloOnnx
+    from visioninspect.inference.backends import OnnxBackend, Predictor, Thresholds
+    from visioninspect.inference.pipeline import DeployConfig, InspectionPipeline, YoloOnnx
 
     cfg = DeployConfig.from_yaml(a.deploy)
     avail = ort.get_available_providers()

@@ -27,9 +27,9 @@ import pandas as pd
 
 from visioninspect.data.frames import FrameStore
 from visioninspect.evaluation.events import MatchConfig, gt_frame_boxes, match_events
-from visioninspect.events import candidate_gt_events
-from visioninspect.pipeline import DeployConfig, load_pipeline
-from visioninspect.render import SEVERITY_BGR
+from visioninspect.inference.pipeline import DeployConfig, load_pipeline
+from visioninspect.postprocessing.event_tracker import candidate_gt_events
+from visioninspect.postprocessing.overlays import SEVERITY_BGR
 
 FPS = 30.0
 
@@ -305,7 +305,7 @@ def main(argv=None):
                 render(seq, df, store, per_frame, alarm_frames.get(seq, set()), out, a.video_scale)
             )
         rep["videos"] = vids
-    from visioninspect.provenance import environment
+    from visioninspect.mlops.provenance import environment
 
     rep["environment"] = environment()
     name = f"{a.split}_replay.json" if not a.limit else f"{a.split}_replay_smoke.json"

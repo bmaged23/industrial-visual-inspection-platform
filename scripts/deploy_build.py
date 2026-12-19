@@ -26,17 +26,23 @@ import pandas as pd
 
 from visioninspect.data.frames import FrameStore
 from visioninspect.evaluation.events import MatchConfig, gt_frame_boxes, match_events
-from visioninspect.events import candidate_gt_events
-from visioninspect.export import benchmark, export_onnx, parity
-from visioninspect.inference import OnnxBackend, Predictor, Thresholds, TorchBackend, YoloBackend
-from visioninspect.metrics.overlap import box_iou
-from visioninspect.pipeline import (
+from visioninspect.inference.backends import (
+    OnnxBackend,
+    Predictor,
+    Thresholds,
+    TorchBackend,
+    YoloBackend,
+)
+from visioninspect.inference.onnx_export import benchmark, export_onnx, parity
+from visioninspect.inference.pipeline import (
     DeployConfig,
     InspectionPipeline,
     YoloOnnx,
     ort_session,
     rect_shape,
 )
+from visioninspect.metrics.overlap import box_iou
+from visioninspect.postprocessing.event_tracker import candidate_gt_events
 
 FPS = 30.0
 
@@ -256,7 +262,7 @@ def main(argv=None):
         t = time.time()
         report["val_replay"] = replay(pipe, val, store, gt)
         say(f"val replay {report['val_replay']} ({(time.time() - t) / 60:.1f} min)")
-    from visioninspect.provenance import environment
+    from visioninspect.mlops.provenance import environment
 
     report["environment"] = environment()
     (rep / "deploy_report.json").write_text(json.dumps(report, indent=2, default=str))

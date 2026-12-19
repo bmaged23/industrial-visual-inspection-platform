@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from visioninspect.calibration import freeze, image_threshold
+from visioninspect.training.calibration import freeze, image_threshold
 
 
 def main(argv=None):

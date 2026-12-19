@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from visioninspect.monitoring import DriftMonitor, psi
-from visioninspect.tracking import Registry
+from visioninspect.mlops.drift import DriftMonitor, psi
+from visioninspect.mlops.registry import Registry
 
 
 def test_psi_zero_for_same_and_large_for_shift():
@@ -41,7 +41,7 @@ def test_registry_requires_gates_and_approval_and_rolls_back(tmp_path):
 
 def test_dashboard_metric_parsing():
     pytest.importorskip("fastapi")
-    from visioninspect.dashboard import parse_metrics
+    from visioninspect.serving.dashboard import parse_metrics
 
     m = parse_metrics(
         '# HELP x\nvi_ready 1.0\nvi_requests_total{endpoint="predict",status="200"} 5.0\n'

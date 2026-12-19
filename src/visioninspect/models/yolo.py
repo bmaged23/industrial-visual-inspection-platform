@@ -18,10 +18,10 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from ..data.frames import FrameStore
-from ..localization import yolo_labels
-from ..metrics.ranking import auroc, average_precision
-from ..provenance import environment
+from visioninspect.data.frames import FrameStore
+from visioninspect.metrics.ranking import auroc, average_precision
+from visioninspect.mlops.provenance import environment
+from visioninspect.postprocessing.localization import yolo_labels
 
 
 def subsample_train(manifest: pd.DataFrame, n: int | None, seed: int = 42) -> pd.DataFrame:

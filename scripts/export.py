@@ -10,8 +10,8 @@ from pathlib import Path
 import pandas as pd
 
 from visioninspect.data.frames import FrameStore
-from visioninspect.export import export_onnx, parity, write
-from visioninspect.inference import OnnxBackend, TorchBackend
+from visioninspect.inference.backends import OnnxBackend, TorchBackend
+from visioninspect.inference.onnx_export import export_onnx, parity, write
 
 
 def main(argv=None):

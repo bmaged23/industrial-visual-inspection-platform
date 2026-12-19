@@ -24,4 +24,4 @@ USER vi
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=3 \
   CMD curl -fsS http://localhost:8000/health || exit 1
-CMD ["uvicorn", "visioninspect.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "visioninspect.serving.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

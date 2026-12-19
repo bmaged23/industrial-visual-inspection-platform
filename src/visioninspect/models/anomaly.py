@@ -31,11 +31,11 @@ from torch import nn
 from torch.utils.data import DataLoader
 from torchvision import models as tvm
 
-from ..data.frames import FrameStore
-from ..data.loaders import FrameDataset, normal_only, stratified_normal_sample
-from ..metrics.aupro import AUPROAccumulator
-from ..metrics.ranking import auroc, average_precision
-from ..provenance import environment
+from visioninspect.data.frames import FrameStore
+from visioninspect.data.loaders import FrameDataset, normal_only, stratified_normal_sample
+from visioninspect.metrics.aupro import AUPROAccumulator
+from visioninspect.metrics.ranking import auroc, average_precision
+from visioninspect.mlops.provenance import environment
 
 
 class FeatureExtractor(nn.Module):

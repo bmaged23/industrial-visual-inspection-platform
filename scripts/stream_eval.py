@@ -34,7 +34,6 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from visioninspect.calibration import load, pixel_threshold
 from visioninspect.data.frames import FrameStore
 from visioninspect.evaluation.events import (
     MatchConfig,
@@ -42,11 +41,17 @@ from visioninspect.evaluation.events import (
     gt_frame_boxes,
     match_events,
 )
-from visioninspect.events import Detection, EventTracker, TrackerConfig, candidate_gt_events
-from visioninspect.inference import Predictor, Thresholds, load_backend
+from visioninspect.evaluation.robustness import LEVELS, Corruption, degradation_pp, moderate_gates
+from visioninspect.inference.backends import Predictor, Thresholds, load_backend
 from visioninspect.metrics.aupro import AUPROAccumulator
 from visioninspect.metrics.ranking import auroc, average_precision
-from visioninspect.robustness import LEVELS, Corruption, degradation_pp, moderate_gates
+from visioninspect.postprocessing.event_tracker import (
+    Detection,
+    EventTracker,
+    TrackerConfig,
+    candidate_gt_events,
+)
+from visioninspect.training.calibration import load, pixel_threshold
 
 YOLO = {"yolov8n", "yolo26n", "yolo26s", "yolo26m", "yolo26l"}
 SUPPORTED = {"resnet18", "unet", "padim", "patchcore", "efficient_ad"} | YOLO

@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 import cv2
 import numpy as np
 
-from .localization import Letterbox, Region, regions_from_mask, severity
+from visioninspect.postprocessing.localization import Letterbox, Region, regions_from_mask, severity
 
 
 @dataclass(frozen=True)

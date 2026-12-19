@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .labels import DEFECT_CODES, LABELS
+from visioninspect.data.labels import DEFECT_CODES, LABELS
 
 ROOT = "TSfabrics"
 _SEQ = re.compile(r"^T(\d+)_S(\d+)_I(\d+)_(\d+)$")

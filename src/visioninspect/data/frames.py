@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .cleaning import clean_defect_mask
+from visioninspect.data.cleaning import clean_defect_mask
 
 MASK_THRESHOLD = 128  # configs/data.yaml: some masks have grey edge pixels
 

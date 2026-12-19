@@ -19,9 +19,9 @@ import pandas as pd
 import torch
 from torch.utils.data import Dataset, WeightedRandomSampler
 
-from ..localization import Letterbox
-from .constants import IMAGENET_MEAN, IMAGENET_STD
-from .frames import FrameStore
+from visioninspect.data.constants import IMAGENET_MEAN, IMAGENET_STD
+from visioninspect.data.frames import FrameStore
+from visioninspect.postprocessing.localization import Letterbox
 
 
 @dataclass(frozen=True)

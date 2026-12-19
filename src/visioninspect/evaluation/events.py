@@ -13,8 +13,8 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from ..metrics.overlap import box_iou
-from ..metrics.ranking import prf
+from visioninspect.metrics.overlap import box_iou
+from visioninspect.metrics.ranking import prf
 
 
 @dataclass(frozen=True)
@@ -66,7 +66,7 @@ def false_events_per_minute(n_false: int, monitored_frames: int, fps: float = 30
 
 def gt_frame_boxes(manifest, store, event: dict) -> dict:
     """Per-frame union box of the true defect mask for a ground-truth event."""
-    from ..localization import boxes_from_mask
+    from visioninspect.postprocessing.localization import boxes_from_mask
 
     rows = manifest[
         (manifest["sequence_id"] == event["sequence_id"])

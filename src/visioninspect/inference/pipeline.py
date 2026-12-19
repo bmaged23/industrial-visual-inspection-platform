@@ -20,8 +20,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .events import Detection, EventTracker, TrackerConfig
-from .localization import severity
+from visioninspect.postprocessing.event_tracker import Detection, EventTracker, TrackerConfig
+from visioninspect.postprocessing.localization import severity
 
 
 def rect_shape(frame_hw: tuple[int, int], imgsz: int = 640, stride: int = 32) -> tuple[int, int]:
@@ -161,7 +161,7 @@ class InspectionPipeline:
         self.cfg = cfg or DeployConfig()
         self.unet = None
         if unet is not None and self.cfg.run_unet:
-            from .inference import Predictor, Thresholds
+            from visioninspect.inference.backends import Predictor, Thresholds
 
             self.unet = Predictor(unet, "unet", Thresholds(None, self.cfg.unet_pixel_threshold))
         self.trackers: dict[str, EventTracker] = {}
@@ -276,7 +276,7 @@ def load_pipeline(
 ) -> InspectionPipeline:
     """``providers``: ONNX Runtime execution providers in order of preference, e.g.
     ["CUDAExecutionProvider", "CPUExecutionProvider"] on a GPU machine. Default CPU."""
-    from .inference import OnnxBackend
+    from visioninspect.inference.backends import OnnxBackend
 
     cfg = cfg or DeployConfig()
     screen = YoloOnnx(yolo_onnx, cfg.yolo_input_hw, threads=threads, providers=providers)

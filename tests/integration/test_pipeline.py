@@ -9,8 +9,8 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from visioninspect.data.frames import FrameStore  # noqa: E402
-from visioninspect.inference import Predictor, Thresholds, TorchBackend  # noqa: E402
-from visioninspect.training import TrainConfig, train  # noqa: E402
+from visioninspect.inference.backends import Predictor, Thresholds, TorchBackend  # noqa: E402
+from visioninspect.training.trainer import TrainConfig, train  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -62,8 +62,8 @@ def test_predictor_contract(synth, unet_ckpt):
 
 def test_onnx_export_parity(synth, unet_ckpt, tmp_path):
     pytest.importorskip("onnxruntime")
-    from visioninspect.export import export_onnx, parity
-    from visioninspect.inference import OnnxBackend
+    from visioninspect.inference.backends import OnnxBackend
+    from visioninspect.inference.onnx_export import export_onnx, parity
 
     archive, df = synth
     tb = TorchBackend("unet", unet_ckpt)
@@ -76,7 +76,7 @@ def test_onnx_export_parity(synth, unet_ckpt, tmp_path):
 
 
 def test_video_pipeline_writes_mp4_and_events(synth, unet_ckpt, tmp_path):
-    from visioninspect.video import run, sequence_frames
+    from visioninspect.inference.video_replay import run, sequence_frames
 
     archive, df = synth
     p = Predictor(TorchBackend("unet", unet_ckpt), "unet-test", Thresholds(0.0, 0.5))
@@ -97,7 +97,7 @@ def test_api_endpoints(synth, unet_ckpt):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from visioninspect.api.app import create_app
+    from visioninspect.serving.app import create_app
 
     c = TestClient(create_app(load_from_env=False))
     assert c.get("/health").json() == {"status": "ok"}
@@ -121,7 +121,7 @@ def test_api_endpoints(synth, unet_ckpt):
 
 
 def test_worker_backpressure_and_degraded_state():
-    from visioninspect.api.worker import FrameWorker
+    from visioninspect.serving.worker import FrameWorker
 
     gate = threading.Event()
     w = FrameWorker(lambda item: gate.wait(), maxsize=2).start()
@@ -243,8 +243,8 @@ def test_stream_eval_one_pass_matches_per_condition_replay(synth, unet_ckpt, tmp
     import numpy as np
 
     from visioninspect.data.frames import FrameStore
-    from visioninspect.inference import Predictor, Thresholds, load_backend
-    from visioninspect.robustness import Corruption
+    from visioninspect.evaluation.robustness import Corruption
+    from visioninspect.inference.backends import Predictor, Thresholds, load_backend
 
     archive, df = synth
     spec = importlib.util.spec_from_file_location("stream_eval", "scripts/stream_eval.py")
@@ -416,7 +416,7 @@ class _FakeScreen:
 
 
 def test_deploy_config_matches_recommended_setting():
-    from visioninspect.pipeline import DeployConfig
+    from visioninspect.inference.pipeline import DeployConfig
 
     cfg = DeployConfig.from_yaml("configs/deploy.yaml")
     assert cfg.yolo_threshold == 0.60 and cfg.yolo_input_hw == (512, 640)
@@ -425,7 +425,7 @@ def test_deploy_config_matches_recommended_setting():
 
 
 def test_deploy_pipeline_alarm_and_outlines(synth, unet_ckpt):
-    from visioninspect.pipeline import DeployConfig, InspectionPipeline
+    from visioninspect.inference.pipeline import DeployConfig, InspectionPipeline
 
     archive, df = synth
     img = FrameStore(archive).image(df.iloc[0]["image_path"])
@@ -446,7 +446,7 @@ def test_deploy_pipeline_alarm_and_outlines(synth, unet_ckpt):
     ev = pipe.close("s1")
     assert len(ev) == 1 and ev[0].confirmed and ev[0].hits == 3
     # the old 2-in-3 rule never confirms these scattered hits
-    from visioninspect.events import TrackerConfig
+    from visioninspect.postprocessing.event_tracker import TrackerConfig
 
     old = DeployConfig(run_unet=False, tracker=TrackerConfig())  # 2 hits in 3 frames, 80 px
     p2 = InspectionPipeline(_FakeScreen({0, 4, 8}), None, old)
@@ -462,8 +462,8 @@ def test_yolo_onnx_matches_ultralytics(tmp_path):
 
     import numpy as np
 
-    from visioninspect.inference import YoloBackend
-    from visioninspect.pipeline import YoloOnnx, rect_shape
+    from visioninspect.inference.backends import YoloBackend
+    from visioninspect.inference.pipeline import YoloOnnx, rect_shape
 
     if not Path("yolov8n.pt").exists():
         pytest.skip("pretrained yolov8n.pt not present")
@@ -492,8 +492,8 @@ def test_api_inspect_endpoint(synth, unet_ckpt):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from visioninspect.api.app import create_app
-    from visioninspect.pipeline import DeployConfig, InspectionPipeline
+    from visioninspect.inference.pipeline import DeployConfig, InspectionPipeline
+    from visioninspect.serving.app import create_app
 
     archive, df = synth
     img = FrameStore(archive).image(df.iloc[0]["image_path"])
@@ -584,7 +584,7 @@ def test_deploy_test_replay_and_video(synth, unet_ckpt, tmp_path):
     import json
     from pathlib import Path
 
-    from visioninspect.export import export_onnx
+    from visioninspect.inference.onnx_export import export_onnx
 
     archive, df = synth
     man = tmp_path / "m.parquet"

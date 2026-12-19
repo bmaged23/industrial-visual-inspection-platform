@@ -1,7 +1,7 @@
 import numpy as np
 
 from visioninspect.data.frames import FrameStore
-from visioninspect.localization import Letterbox, yolo_labels
+from visioninspect.postprocessing.localization import Letterbox, yolo_labels
 
 
 def test_synthetic_archive_indexes_like_tsfabrics(synth):

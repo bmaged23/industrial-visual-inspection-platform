@@ -18,12 +18,12 @@ import pandas as pd
 import torch
 from torch.utils.data import DataLoader, Subset
 
-from .data.frames import FrameStore
-from .data.loaders import AugmentConfig, FrameDataset, positive_weight
-from .metrics.aupro import AUPROAccumulator
-from .metrics.ranking import auroc, average_precision
-from .models.supervised import ResNetUNet, resnet18_classifier, unet_loss, weighted_bce
-from .provenance import environment
+from visioninspect.data.frames import FrameStore
+from visioninspect.data.loaders import AugmentConfig, FrameDataset, positive_weight
+from visioninspect.metrics.aupro import AUPROAccumulator
+from visioninspect.metrics.ranking import auroc, average_precision
+from visioninspect.mlops.provenance import environment
+from visioninspect.models.supervised import ResNetUNet, resnet18_classifier, unet_loss, weighted_bce
 
 
 def seed_everything(seed: int) -> None:

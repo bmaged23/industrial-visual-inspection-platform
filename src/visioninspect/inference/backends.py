@@ -15,10 +15,10 @@ from pathlib import Path
 
 import numpy as np
 
-from .data.constants import IMAGENET_MEAN, IMAGENET_STD
-from .localization import Letterbox
-from .models.contract import Prediction
-from .postprocess import PostprocessConfig, localize
+from visioninspect.data.constants import IMAGENET_MEAN, IMAGENET_STD
+from visioninspect.models.contract import Prediction
+from visioninspect.postprocessing.localization import Letterbox
+from visioninspect.postprocessing.regions import PostprocessConfig, localize
 
 PIXEL_MODELS = {"unet", "padim", "patchcore", "efficient_ad"}
 
@@ -49,12 +49,12 @@ class TorchBackend:
         self.device = torch.device(device)
         self.model_name = model_name
         if model_name in {"padim", "patchcore"}:
-            from .models.anomaly import load_anomaly
+            from visioninspect.models.anomaly import load_anomaly
 
             self.model, ck = load_anomaly(checkpoint, self.device)
             self.input_size = tuple(ck.get("input_size", (256, 256)))
         else:
-            from .training import TrainConfig, build_model
+            from visioninspect.training.trainer import TrainConfig, build_model
 
             ck = torch.load(checkpoint, map_location=self.device, weights_only=False)
             cfg = TrainConfig.from_dict({**ck["config"], "pretrained": False})
@@ -152,7 +152,7 @@ class EfficientAdBackend:
         self.input_size = tuple(input_size)
 
     def __call__(self, gray: np.ndarray):
-        from .localization import Letterbox
+        from visioninspect.postprocessing.localization import Letterbox
 
         lb = Letterbox((gray.shape[1], gray.shape[0]), self.input_size)
         x = lb.apply(gray).astype(np.float32) / 255.0

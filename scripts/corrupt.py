@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from visioninspect.data.frames import FrameStore
-from visioninspect.robustness import all_conditions
+from visioninspect.evaluation.robustness import all_conditions
 
 
 def main(argv=None):

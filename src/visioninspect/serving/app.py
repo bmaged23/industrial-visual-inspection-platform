@@ -35,8 +35,8 @@ from prometheus_client import (
     generate_latest,
 )
 
-from .. import __version__
-from ..events import AlertSink
+from visioninspect import __version__
+from visioninspect.postprocessing.event_tracker import AlertSink
 
 ALLOWED = {"image/jpeg", "image/png", "image/bmp", "application/octet-stream"}
 
@@ -66,7 +66,7 @@ def _load_predictor():
     try:
         import yaml
 
-        from ..inference import Predictor, Thresholds, TorchBackend
+        from visioninspect.inference.backends import Predictor, Thresholds, TorchBackend
 
         name = os.environ.get("VI_MODEL", "unet")
         backend = TorchBackend(name, ck, "cuda" if os.environ.get("VI_DEVICE") == "cuda" else "cpu")
@@ -85,7 +85,7 @@ def _load_pipeline():
     if not (cfg_path and yolo):
         return None, None
     try:
-        from ..pipeline import DeployConfig, load_pipeline
+        from visioninspect.inference.pipeline import DeployConfig, load_pipeline
 
         threads = int(os.environ["VI_THREADS"]) if os.environ.get("VI_THREADS") else None
         cfg = DeployConfig.from_yaml(cfg_path)
@@ -123,7 +123,7 @@ def create_app(predictor=None, load_from_env: bool = True, pipeline=None) -> Fas
     if ref_path and os.path.exists(ref_path):
         import json
 
-        from ..monitoring import DriftMonitor
+        from visioninspect.mlops.drift import DriftMonitor
 
         drift = DriftMonitor(json.loads(open(ref_path).read()))
 
@@ -276,7 +276,7 @@ def create_app(predictor=None, load_from_env: bool = True, pipeline=None) -> Fas
             raise HTTPException(504, "inference timed out") from None
         m_lat.observe(time.perf_counter() - t0)
         if drift is not None:
-            from ..monitoring import frame_stats
+            from visioninspect.mlops.drift import frame_stats
 
             rec = drift.update({**frame_stats(img), "anomaly_score": pred.image_score})
             if rec:

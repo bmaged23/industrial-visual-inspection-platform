@@ -3,19 +3,29 @@ import pandas as pd
 import pytest
 import yaml
 
-from visioninspect.calibration import freeze, image_threshold, load, pixel_threshold
 from visioninspect.evaluation.bootstrap import group_bootstrap, paired_difference
 from visioninspect.evaluation.events import false_events_per_minute, match_events
 from visioninspect.evaluation.leaderboard import rank, top_candidates
-from visioninspect.events import (
+from visioninspect.evaluation.robustness import (
+    Corruption,
+    all_conditions,
+    degradation_pp,
+    moderate_gates,
+)
+from visioninspect.postprocessing.event_tracker import (
     AlertSink,
     Detection,
     EventTracker,
     TrackerConfig,
     candidate_gt_events,
 )
-from visioninspect.postprocess import PostprocessConfig, box_only, localize, no_localization
-from visioninspect.robustness import Corruption, all_conditions, degradation_pp, moderate_gates
+from visioninspect.postprocessing.regions import (
+    PostprocessConfig,
+    box_only,
+    localize,
+    no_localization,
+)
+from visioninspect.training.calibration import freeze, image_threshold, load, pixel_threshold
 
 
 def test_localize_threshold_morphology_and_area():

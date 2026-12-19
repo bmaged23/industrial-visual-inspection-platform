@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
-from .labels import DEFECT_CODES
+from visioninspect.data.labels import DEFECT_CODES
 
 STRIP_MIN_HEIGHT = 0.95
 STRIP_MAX_WIDTH = 60

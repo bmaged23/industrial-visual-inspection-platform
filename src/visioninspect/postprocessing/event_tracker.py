@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from .metrics.overlap import box_iou
+from visioninspect.metrics.overlap import box_iou
 
 _SEV = {"unknown": -1, "none": 0, "low": 1, "medium": 2, "critical": 3}
 

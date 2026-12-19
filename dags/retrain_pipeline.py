@@ -39,7 +39,7 @@ def _promote(**ctx):
     import sys
 
     sys.path.insert(0, Variable.get("vi_repo") + "/src")
-    from visioninspect.tracking import Registry
+    from visioninspect.mlops.registry import Registry
 
     board = json.load(open(Variable.get("vi_repo") + "/reports/metrics/gate_result.json"))
     Registry(Variable.get("vi_repo") + "/artifacts/registry.json").promote(

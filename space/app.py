@@ -13,8 +13,8 @@ import gradio as gr
 import numpy as np
 from huggingface_hub import hf_hub_download
 
-from visioninspect.pipeline import DeployConfig, load_pipeline
-from visioninspect.render import SEVERITY_BGR
+from visioninspect.inference.pipeline import DeployConfig, load_pipeline
+from visioninspect.postprocessing.overlays import SEVERITY_BGR
 
 REPO = os.environ.get("VI_MODEL_REPO", "SPACE_MODEL_REPO")
 files = {f: hf_hub_download(REPO, f) for f in ("yolov8n.onnx", "unet.onnx", "deploy.yaml")}

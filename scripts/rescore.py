@@ -17,7 +17,7 @@ from torch.utils.data import DataLoader
 
 from visioninspect.data.frames import FrameStore
 from visioninspect.data.loaders import FrameDataset
-from visioninspect.training import TrainConfig, build_model, evaluate
+from visioninspect.training.trainer import TrainConfig, build_model, evaluate
 
 
 def main(argv=None):

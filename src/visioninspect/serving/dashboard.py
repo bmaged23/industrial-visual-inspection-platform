@@ -1,7 +1,7 @@
 """Lightweight operator dashboard (spec M7.1): live overlay upload, counts by severity,
 event history with filters, FPS and latency from the API's Prometheus metrics.
 
-  python -m visioninspect.dashboard --api http://localhost:8000 --port 8501
+  python -m visioninspect.serving.dashboard --api http://localhost:8000 --port 8501
 """
 
 from __future__ import annotations

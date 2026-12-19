@@ -96,7 +96,7 @@ def make_archive(
 
 def synthetic_manifest(path: str | Path, **kw):
     """Archive plus a manifest with a simple whole-sequence split (tests only)."""
-    from .archive import build_index
+    from visioninspect.data.archive import build_index
 
     archive = make_archive(path, **kw)
     with zipfile.ZipFile(archive) as z:

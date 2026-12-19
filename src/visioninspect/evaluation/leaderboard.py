@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from ..metrics.selection import selection_score
+from visioninspect.metrics.selection import selection_score
 
 ELIGIBLE = {"unet", "patchcore", "padim", "efficient_ad"}  # native continuous pixel maps
 

@@ -28,9 +28,14 @@ import yaml
 
 from visioninspect.data.frames import FrameStore
 from visioninspect.evaluation.events import MatchConfig, gt_frame_boxes, match_events
-from visioninspect.events import Detection, EventTracker, TrackerConfig, candidate_gt_events
-from visioninspect.localization import severity
-from visioninspect.postprocess import PostprocessConfig, localize
+from visioninspect.postprocessing.event_tracker import (
+    Detection,
+    EventTracker,
+    TrackerConfig,
+    candidate_gt_events,
+)
+from visioninspect.postprocessing.localization import severity
+from visioninspect.postprocessing.regions import PostprocessConfig, localize
 
 FPS = 30.0
 PIXEL_THRESHOLDS = [0.5, 0.72, 0.85, 0.95]  # 0.72 is U-Net's frozen calibration value
@@ -49,7 +54,7 @@ def score(a, val, out):
     import torch
 
     torch.set_num_threads(int(os.environ.get("OMP_NUM_THREADS", "2")))
-    from visioninspect.inference import Predictor, Thresholds, load_backend
+    from visioninspect.inference.backends import Predictor, Thresholds, load_backend
 
     store = FrameStore(a.data)
     backend = load_backend(a.model, a.run, a.device)

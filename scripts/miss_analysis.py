@@ -23,9 +23,14 @@ import pandas as pd
 
 from visioninspect.data.frames import FrameStore
 from visioninspect.evaluation.events import MatchConfig, gt_frame_boxes, match_events
-from visioninspect.events import Detection, EventTracker, TrackerConfig, candidate_gt_events
-from visioninspect.localization import severity
-from visioninspect.pipeline import DeployConfig
+from visioninspect.inference.pipeline import DeployConfig
+from visioninspect.postprocessing.event_tracker import (
+    Detection,
+    EventTracker,
+    TrackerConfig,
+    candidate_gt_events,
+)
+from visioninspect.postprocessing.localization import severity
 
 FPS = 30.0
 

@@ -73,7 +73,7 @@ def main(argv=None) -> int:
         data, manifest = a.data, pd.read_parquet(a.manifest)
 
     if model in SUPERVISED:
-        from visioninspect.training import TrainConfig, train
+        from visioninspect.training.trainer import TrainConfig, train
 
         tc = TrainConfig.from_dict({**cfg, "overfit_batches": a.overfit})
         summary = train(tc, manifest, data, out, resume=a.resume)

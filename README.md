@@ -86,7 +86,7 @@ make setup && make test                       # needs uv
 pip install onnxruntime-gpu fastapi uvicorn prometheus-client python-multipart
 VI_DEPLOY=configs/deploy.yaml VI_YOLO_ONNX=yolov8n.onnx VI_UNET_ONNX=unet.onnx \
 VI_PROVIDERS=CUDAExecutionProvider,CPUExecutionProvider \
-  uvicorn visioninspect.api.app:create_app --factory --port 8000
+  uvicorn visioninspect.serving.app:create_app --factory --port 8000
 python scripts/bench_onnx.py --yolo yolov8n.onnx --unet unet.onnx     # speed on your machine
 python scripts/soak_test.py --frames-dir frames/ --minutes 10          # sustained 30 fps load
 ```

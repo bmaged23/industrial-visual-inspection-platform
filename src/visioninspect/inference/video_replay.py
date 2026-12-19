@@ -18,9 +18,14 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .events import AlertSink, Detection, EventTracker, TrackerConfig
-from .localization import Region
-from .render import overlay
+from visioninspect.postprocessing.event_tracker import (
+    AlertSink,
+    Detection,
+    EventTracker,
+    TrackerConfig,
+)
+from visioninspect.postprocessing.localization import Region
+from visioninspect.postprocessing.overlays import overlay
 
 
 def sequence_frames(manifest, store, sequence_id: str) -> Iterator[tuple[str, np.ndarray]]:

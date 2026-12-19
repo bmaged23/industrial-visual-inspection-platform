@@ -15,11 +15,11 @@ from pathlib import Path
 
 import pandas as pd
 
-from visioninspect.calibration import load
 from visioninspect.data.frames import FrameStore
-from visioninspect.events import TrackerConfig
-from visioninspect.inference import Predictor, Thresholds, TorchBackend, load_backend
-from visioninspect.video import capture_frames, run, sequence_frames
+from visioninspect.inference.backends import Predictor, Thresholds, TorchBackend, load_backend
+from visioninspect.inference.video_replay import capture_frames, run, sequence_frames
+from visioninspect.postprocessing.event_tracker import TrackerConfig
+from visioninspect.training.calibration import load
 
 
 def main(argv=None):

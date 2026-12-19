@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from .metrics.overlap import mask_dice
-from .metrics.ranking import threshold_for_recall
+from visioninspect.metrics.overlap import mask_dice
+from visioninspect.metrics.ranking import threshold_for_recall
 
 
 def image_threshold(labels, scores, target_recall: float = 0.95) -> dict:

@@ -36,7 +36,7 @@ services:
 
   dashboard:
     image: ${VI_IMAGE:-visioninspect:local}
-    command: ["python", "-m", "visioninspect.dashboard", "--api", "http://api:8000",
+    command: ["python", "-m", "visioninspect.serving.dashboard", "--api", "http://api:8000",
               "--port", "8501"]
     ports: ["8501:8501"]
     depends_on: [api]
