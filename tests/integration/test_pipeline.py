@@ -374,6 +374,26 @@ def test_threshold_sweep_on_validation(synth, unet_ckpt, tmp_path):
             *base,
         ]
     )
+    spec2 = importlib.util.spec_from_file_location("miss_analysis", "scripts/miss_analysis.py")
+    ma = importlib.util.module_from_spec(spec2)
+    spec2.loader.exec_module(ma)
+    ma.main(
+        [
+            "--yolo",
+            str(out / "sweep_yolov8n.json"),
+            "--unet",
+            str(out / "sweep_unet.json"),
+            "--data",
+            str(archive),
+            "--manifest",
+            str(man),
+            "--out",
+            str(out),
+        ]
+    )
+    det = pd.read_csv(out / "val_events_detail.csv")
+    assert {"type", "yolo_max", "caught"} <= set(det.columns)
+    assert len(pd.read_csv(out / "recall_options.csv")) > 10
     tr = pd.read_csv(out / "tracker_sweep.csv")
     assert set(tr["pipeline"]) == {"yolo", "yolo+unet"}
     assert len(set(tr["confirm_window"])) > 1

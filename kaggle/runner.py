@@ -1069,6 +1069,36 @@ def stage_thr_sweep():
     print_files([out / "tracker_picks.csv", out / "tracker_sweep.csv"])
 
 
+def stage_miss():
+    """CPU. Missed-event analysis and recall options on validation from the sweep shards."""
+    environment()
+    archive = attach_data()
+    out = REPO / "reports/deploy"
+    spec = {}
+    for m, n in SWEEP_SHARDS.items():
+        files = []
+        for i in range(n):
+            hits = glob.glob(f"/kaggle/input/**/sweep_{m}_{i}of{n}.json", recursive=True)
+            if not hits:
+                raise SystemExit(f"missing scoring shard {m} {i}/{n}")
+            files.append(hits[0])
+        spec[m] = ",".join(files)
+    py(
+        "miss_analysis",
+        "--yolo",
+        spec["yolov8n"],
+        "--unet",
+        spec["unet"],
+        "--data",
+        archive,
+        "--out",
+        out,
+    )
+    print_files(
+        [out / "val_events_detail.csv", out / "recall_options_best.csv", out / "recall_options.csv"]
+    )
+
+
 def stage_deploy():
     """CPU. Export YOLOv8n + U-Net to ONNX, parity, CPU speed, whole-validation replay of the
     deployed pipeline. ONNX files stay in this kernel's output (artifacts/deploy)."""

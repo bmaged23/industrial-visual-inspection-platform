@@ -49,6 +49,7 @@ STAGES = {
     **{f"vi-thr-unet-{i}": ("thr_score", f"VI Thr UNet {i}", False, True) for i in range(3)},
     "vi-thr-sweep": ("thr_sweep", "VI Thr Sweep", False, True),
     "vi-deploy": ("deploy", "VI Deploy", False, True),
+    "vi-miss": ("miss", "VI Miss Analysis", False, True),
 }
 ENV = {
     "vi-gpu-effad": {"VI_MODELS": "efficientad"},
@@ -166,7 +167,7 @@ def main():
             + (
                 [f"{a.user}/vi-thr-yolo-{i}" for i in range(2)]
                 + [f"{a.user}/vi-thr-unet-{i}" for i in range(3)]
-                if stage == "thr_sweep"
+                if stage in ("thr_sweep", "miss")
                 else []
             )
             + ([f"{a.user}/{k}" for k in POST] if stage == "final" else [])
