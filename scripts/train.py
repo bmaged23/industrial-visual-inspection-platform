@@ -81,7 +81,7 @@ def main(argv=None) -> int:
         from visioninspect.models.anomaly import fit_anomaly
 
         summary = fit_anomaly(cfg, manifest, data, out, smoke=a.smoke)
-    elif model == "yolov8n":
+    elif model.startswith("yolo"):
         from visioninspect.models.yolo import train_yolo
 
         summary = train_yolo(cfg, manifest, data, out, smoke=a.smoke)

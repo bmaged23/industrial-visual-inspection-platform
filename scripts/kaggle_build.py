@@ -50,6 +50,11 @@ STAGES = {
     "vi-thr-sweep": ("thr_sweep", "VI Thr Sweep", False, True),
     "vi-deploy": ("deploy", "VI Deploy", False, True),
     "vi-miss": ("miss", "VI Miss Analysis", False, True),
+    "vi-dry-yolo26": ("dry_yolo26", "VI Dry YOLO26", False, True),
+    "vi-gpu-yolo26n": ("gpu_yolo26", "VI GPU YOLO26n", True, True),
+    "vi-gpu-yolo26s": ("gpu_yolo26", "VI GPU YOLO26s", True, True),
+    "vi-gpu-yolo26m": ("gpu_yolo26", "VI GPU YOLO26m", True, True),
+    "vi-gpu-yolo26l": ("gpu_yolo26", "VI GPU YOLO26l", True, True),
 }
 ENV = {
     "vi-gpu-effad": {"VI_MODELS": "efficientad"},
@@ -73,6 +78,8 @@ ENV = {
     "vi-cpu-pc-merge": {"VI_PC_CONDS": "clean"},
     **{f"vi-thr-yolo-{i}": {"VI_MODEL": "yolov8n", "VI_SHARD": f"{i}/2"} for i in range(2)},
     **{f"vi-thr-unet-{i}": {"VI_MODEL": "unet", "VI_SHARD": f"{i}/3"} for i in range(3)},
+    "vi-dry-yolo26": {"VI_MODELS": "yolo26n,yolo26s,yolo26m,yolo26l"},
+    **{f"vi-gpu-yolo26{k}": {"VI_MODELS": f"yolo26{k}"} for k in "nsml"},
 }
 POST = [k for k in STAGES if k.startswith("vi-post-")]
 EXTRA_SOURCES = {"vi-post-effad": ["vi-gpu-effad"]}  # vi-eval drops Anomalib .ckpt files

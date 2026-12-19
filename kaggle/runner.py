@@ -185,7 +185,7 @@ def dry_run(archive, models=("resnet18", "unet", "yolov8n", "padim", "patchcore"
             cfg["max_train_frames"] = None if model in ("resnet18", "unet") else 100
         if model == "patchcore":
             cfg["max_train_frames"] = 10  # greedy coreset on CPU is slow; plumbing only
-        if model == "yolov8n":
+        if is_yolo(model):
             cfg["imgsz"] = 320
         p = cfgdir / f"{model}.yaml"
         p.write_text(yaml.safe_dump(cfg))
@@ -226,6 +226,37 @@ def stage_gpu_sup():
     archive = attach_data()
     for model in ("resnet18", "unet", "yolov8n"):
         train(model, archive, check=False)
+
+
+def stage_gpu_yolo26():
+    """GPU. Train the YOLO26 sizes in VI_MODELS with the YOLOv8n recipe, then the same
+    validation + test (clean and moderate corruptions) evaluation as the six models."""
+    pip_install("ultralytics>=8.4")
+    if not environment()["cuda"]:
+        raise SystemExit("no GPU: refusing to run GPU stage on CPU")
+    archive = attach_data()
+    for model in os.environ["VI_MODELS"].split(","):
+        log(f"{model}: training")
+        train(model, archive, check=False)
+    stage_final_jobs()
+
+
+def stage_dry_yolo26():
+    """CPU. Plumbing check before the GPU runs: short training of every YOLO26 size on ~280
+    real frames, then the evaluation chain (VI_DRY=1) on a few validation frames."""
+    pip_install("ultralytics>=8.4")
+    environment()
+    archive = attach_data()
+    models = os.environ["VI_MODELS"].split(",")
+    dry_run(archive, models=tuple(models))
+    for m in models:
+        src = SCRATCH / "dry_runs" / m / f"seed{SEED}"
+        dst = REPO / "runs" / m / f"seed{SEED}"
+        if src.exists() and not dst.exists():
+            shutil.copytree(src, dst, ignore=shutil.ignore_patterns("yolo_data"))
+        log(f"{m}: dry run dir {src} exists={src.exists()} weights={has_weights(m, dst)}")
+    os.environ.update(VI_DRY="1", VI_DEVICE="cpu")
+    stage_final_jobs()
 
 
 def stage_gpu_anom():
@@ -325,8 +356,12 @@ CKPT = {"resnet18": "best.pt", "unet": "best.pt", "padim": "model.pt", "patchcor
 ONNX_MODELS = set(CKPT)  # export.py covers the shared-contract torch models
 
 
+def is_yolo(model):
+    return model.startswith("yolo")
+
+
 def has_weights(model, run):
-    if model == "yolov8n":
+    if is_yolo(model):
         return (run / "train/weights/best.pt").exists()
     if model == "efficient_ad":
         return any((run / "anomalib").rglob("*.ckpt")) if (run / "anomalib").exists() else False
@@ -385,7 +420,7 @@ def stage_post():
     it. Sources: vi-data (zip) and vi-eval (runs with checkpoints + frozen image thresholds)."""
     models = [m for m in os.environ.get("VI_MODELS", ",".join(POST_MODELS)).split(",") if m]
     extras = ["onnx>=1.16", "onnxruntime>=1.18"]
-    extras += ["ultralytics>=8.3"] if "yolov8n" in models else []
+    extras += ["ultralytics>=8.3"] if any(map(is_yolo, models)) else []
     extras += ["anomalib>=2.0"] if "efficient_ad" in models else []
     pip_install(*extras)
     environment()
@@ -718,7 +753,7 @@ def _frozen_setup():
     for m, d in run_dir.items():
         t = thr.get(m) or {}
         ok = has_weights(m, d) and t.get("image") is not None
-        ok = ok and (m in ("resnet18", "yolov8n") or t.get("pixel") is not None)
+        ok = ok and (m == "resnet18" or is_yolo(m) or t.get("pixel") is not None)
         log(
             f"{m}: weights={has_weights(m, d)} "
             f"image_thr={t.get('image')} pixel_thr={t.get('pixel')}"
@@ -843,7 +878,7 @@ def stage_final_jobs():
             log(f"{m}: no weights at {d}, skipped")
             return
         thr = REPO / f"configs/thresholds_{m}.yaml"
-        if not dry and m == "yolov8n" and not (d / "val_scores.parquet").exists():
+        if not dry and is_yolo(m) and not (d / "val_scores.parquet").exists():
             job("finish_yolo", "--run", d, "--data", archive)
         if not dry and m == "unet":
             summ = json.loads((d / "summary.json").read_text())
@@ -857,7 +892,7 @@ def stage_final_jobs():
             thr.write_text(f"models:\n  {m}:\n    image: 0.5\n")  # dry run only
         common = ["--model", m, "--run", d, "--data", archive, "--device", device]
         common += ["--thresholds", thr, "--corruptions", "moderate", "--io-workers", 2]
-        pix = [] if m in ("resnet18", "yolov8n") else ["--calibrate-pixel"]
+        pix = [] if m == "resnet18" or is_yolo(m) else ["--calibrate-pixel"]
         if job("stream_eval", *common, "--split", "val", "--only", "clean", *pix, *debug):
             log(f"{m}: validation job failed, no test jobs")
             return

@@ -73,6 +73,14 @@ def image_scores(model, paths, imgsz: int, conf: float = 0.001, chunk: int = 256
     return np.array(out)
 
 
+YOLO_MODELS = ("yolov8n", "yolo26n", "yolo26s", "yolo26m", "yolo26l")
+
+
+def is_yolo(model: str) -> bool:
+    """Ultralytics detectors (box output, no pixel map)."""
+    return model in YOLO_MODELS
+
+
 def train_yolo(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=False) -> dict:
     from ultralytics import YOLO
 
@@ -147,7 +155,7 @@ def score_yolo(cfg, manifest, store, out: Path, scratch: Path, imgsz: int, expor
         {"image_path": val["image_path"].to_numpy(), "label": y, "image_score": s}
     ).to_parquet(out / "val_scores.parquet", index=False)
     return {
-        "model": "yolov8n",
+        "model": cfg.get("model", "yolov8n"),
         "best": str(best),
         "box_map50": float(val_metrics.box.map50),
         "box_map50_95": float(val_metrics.box.map),

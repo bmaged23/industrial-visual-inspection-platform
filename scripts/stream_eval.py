@@ -48,8 +48,9 @@ from visioninspect.metrics.aupro import AUPROAccumulator
 from visioninspect.metrics.ranking import auroc, average_precision
 from visioninspect.robustness import LEVELS, Corruption, degradation_pp, moderate_gates
 
-SUPPORTED = {"resnet18", "unet", "padim", "patchcore", "yolov8n", "efficient_ad"}
-NO_MAP = {"resnet18", "yolov8n"}
+YOLO = {"yolov8n", "yolo26n", "yolo26s", "yolo26m", "yolo26l"}
+SUPPORTED = {"resnet18", "unet", "padim", "patchcore", "efficient_ad"} | YOLO
+NO_MAP = {"resnet18"} | YOLO
 
 
 def corruption_list(spec: str) -> list[Corruption]:

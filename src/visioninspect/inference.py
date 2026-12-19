@@ -105,10 +105,12 @@ class YoloBackend:
     name = "pytorch"
     takes_raw = True
 
-    def __init__(self, weights: str | Path, imgsz: int = 640, device: str = "cpu"):
+    def __init__(
+        self, weights: str | Path, imgsz: int = 640, device: str = "cpu", model_name="yolov8n"
+    ):
         from ultralytics import YOLO
 
-        self.model_name = "yolov8n"
+        self.model_name = model_name
         self.model = YOLO(str(weights))
         if os.environ.get("OMP_NUM_THREADS"):  # ultralytics sets its own thread count
             import torch
@@ -170,14 +172,14 @@ def load_backend(model: str, run: str | Path, device: str = "cpu"):
     import json
 
     run = Path(run)
-    if model == "yolov8n":
+    if model.startswith("yolo"):
         summ = (
             json.loads((run / "summary.json").read_text())
             if (run / "summary.json").exists()
             else {}
         )
         imgsz = (summ.get("config") or {}).get("imgsz", 640)
-        return YoloBackend(run / "train" / "weights" / "best.pt", imgsz, device)
+        return YoloBackend(run / "train" / "weights" / "best.pt", imgsz, device, model)
     if model in ("efficient_ad", "efficientad"):
         summ = json.loads((run / "summary.json").read_text())
         size = (summ.get("config") or {}).get("input_size", (256, 256))
