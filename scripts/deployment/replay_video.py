@@ -1,9 +1,10 @@
 """Replay a real sequence (or a video file / camera) through the full pipeline (spec M6.3).
 
-  python scripts/video.py --model unet --checkpoint runs/unet/seed42/best.pt \
+  python scripts/deployment/replay_video.py --model unet --checkpoint runs/unet/seed42/best.pt \
       --data TSfabrics.zip --manifest data/manifest.parquet --sequence T1_S164_I36_1 \
       --out reports/video/T1_S164_I36_1.mp4 --pace 30
-  python scripts/video.py --model unet --checkpoint ... --source clip.mp4 --out out.mp4
+  python scripts/deployment/replay_video.py --model unet --checkpoint ... --source clip.mp4 \
+      --out out.mp4
 
 Writes the MP4, an events JSONL next to it and a run summary JSON.
 """

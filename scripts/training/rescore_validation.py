@@ -1,7 +1,7 @@
 """Re-score a trained supervised model (best.pt) on the full validation split with the current
 (cleaned) manifest and masks, and update val_scores.parquet and summary.json.
 
-python scripts/rescore.py --run runs/unet/seed42 --data TSfabrics.zip
+python scripts/training/rescore_validation.py --run runs/unet/seed42 --data TSfabrics.zip
 
 Used when the annotation-cleaning rule (data/cleaning.py) was adopted after a training run
 started. Training-time model selection is unchanged; only the reported validation numbers move.

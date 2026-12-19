@@ -1,6 +1,6 @@
 """Finish a YOLOv8n run whose session ended after training but before scoring.
 
-python scripts/finish_yolo.py --run runs/yolov8n/seed42 --data TSfabrics.zip
+python scripts/training/finish_yolo_run.py --run runs/yolov8n/seed42 --data TSfabrics.zip
 """
 
 import argparse

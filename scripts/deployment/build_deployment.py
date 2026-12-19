@@ -11,7 +11,8 @@ Steps, each logged with timings:
 
 Never reads the test split.
 
-  python scripts/deploy_build.py --yolo-run runs/yolov8n/seed42 --unet-run runs/unet/seed42 \
+  python scripts/deployment/build_deployment.py --yolo-run runs/yolov8n/seed42 \
+      --unet-run runs/unet/seed42 \
       --data TSfabrics.zip --manifest data/manifest.parquet --deploy configs/deploy.yaml
 """
 
@@ -25,7 +26,8 @@ import numpy as np
 import pandas as pd
 
 from visioninspect.data.frames import FrameStore
-from visioninspect.evaluation.events import MatchConfig, gt_frame_boxes, match_events
+from visioninspect.evaluation.deployment import replay_pipeline, score_replay
+from visioninspect.evaluation.events import ground_truth_events
 from visioninspect.inference.backends import (
     OnnxBackend,
     Predictor,
@@ -42,13 +44,7 @@ from visioninspect.inference.pipeline import (
     rect_shape,
 )
 from visioninspect.metrics.overlap import box_iou
-from visioninspect.postprocessing.event_tracker import candidate_gt_events
-
-FPS = 30.0
-
-
-def say(msg):
-    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+from visioninspect.utils import say
 
 
 def export_yolo(run: Path, out: Path, hw, opset: int) -> dict:
@@ -100,56 +96,6 @@ def unet_region_parity(torch_unet, onnx_unet, frames, pixel) -> dict:
         m1, m2 = p1.predict(g).binary_mask, p2.predict(g).binary_mask
         diff_px.append(int((m1 != m2).sum()))
     return {"frames": len(frames), "max_mask_pixels_different": max(diff_px)}
-
-
-def replay(pipe: InspectionPipeline, val, store, gt) -> dict:
-    events, flagged, lab, lat, unet_lat = [], [], [], [], []
-    order = val.sort_values(["sequence_id", "frame_index"])
-    t0, cur = time.time(), None
-    for k, (_, r) in enumerate(order.iterrows(), 1):
-        seq = r["sequence_id"]
-        if seq != cur:
-            if cur is not None:
-                events += [e for e in pipe.close(cur) if e.confirmed]
-            cur = seq
-        out = pipe.process(store.sample(r)[0], seq, int(r["frame_index"]))
-        flagged.append(out["flagged"])
-        lab.append(int(r["binary_label"]))
-        lat.append(out["timing_ms"]["total"])
-        if out["flagged"] and pipe.unet is not None:
-            unet_lat.append(out["timing_ms"]["unet"])
-        if k % 500 == 0 or k == len(order):
-            el = time.time() - t0
-            say(
-                f"replay {k}/{len(order)} frames, {k / el:.1f} fps incl. decode, "
-                f"ETA {(len(order) - k) / (k / el) / 60:.1f} min, flagged {sum(flagged)}"
-            )
-    events += [e for e in pipe.close(cur) if e.confirmed]
-    ev = [
-        {"sequence_id": e.sequence_id, "frame_boxes": {int(f): b for f, b in e.frame_boxes.items()}}
-        for e in events
-    ]
-    m = match_events(ev, gt, MatchConfig())
-    flagged, lab, lat = np.array(flagged), np.array(lab), np.array(lat)
-    hours = len(lab) / FPS / 3600
-    return {
-        "frames": int(len(lab)),
-        "events_true": len(gt),
-        "events_caught": len(gt) - len(m["missed"]),
-        "event_recall": m["recall"],
-        "event_precision": m["precision"],
-        "false_events": len(m["false_alarms"]),
-        "false_events_per_hour": len(m["false_alarms"]) / hours,
-        "frame_recall": float((flagged & (lab == 1)).sum() / max(int(lab.sum()), 1)),
-        "frame_fpr": float((flagged & (lab == 0)).sum() / max(int((lab == 0).sum()), 1)),
-        "frames_flagged": int(flagged.sum()),
-        "pipeline_ms_p50": float(np.percentile(lat, 50)),
-        "pipeline_ms_p95": float(np.percentile(lat, 95)),
-        "pipeline_ms_p99": float(np.percentile(lat, 99)),
-        "pipeline_ms_max": float(lat.max()),
-        "unet_ms_p50_on_flagged": float(np.percentile(unet_lat, 50)) if unet_lat else None,
-        "note": "pipeline time per frame excludes JPEG decode; frames in order per sequence",
-    }
 
 
 def main(argv=None):
@@ -254,13 +200,10 @@ def main(argv=None):
 
     # 4. whole-validation replay through the ONNX pipeline
     if not a.skip_replay:
-        gt = candidate_gt_events(val)
-        for e in gt:
-            e["frame_boxes"] = gt_frame_boxes(val, store, e)
-        gt = [e for e in gt if e["frame_boxes"]]
+        gt = ground_truth_events(val, store)
         pipe = InspectionPipeline(oy, ou, cfg)
         t = time.time()
-        report["val_replay"] = replay(pipe, val, store, gt)
+        report["val_replay"] = score_replay(replay_pipeline(pipe, val, store, 500), gt, val)
         say(f"val replay {report['val_replay']} ({(time.time() - t) / 60:.1f} min)")
     from visioninspect.mlops.provenance import environment
 

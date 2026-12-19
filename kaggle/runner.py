@@ -1,4 +1,4 @@
-"""Stage runner executed inside Kaggle kernels (built by scripts/kaggle_build.py).
+"""Stage runner executed inside Kaggle kernels (built by kaggle/build_kernels.py).
 
 Stages
   data      CPU. Download + MD5, inventory, split, mask audit, full pixel decode, review sheets,
@@ -103,8 +103,8 @@ def split_digest():
 def build_manifest(archive):
     """Rebuild index + manifest from the local zip; fail if the split differs from the repo."""
     before = split_digest()
-    py("inventory", "--archive", archive)
-    py("prepare")
+    py("data/build_index", "--archive", archive)
+    py("data/make_split")
     if split_digest() != before:
         raise SystemExit("split.yaml changed: the split is not reproducible, stopping")
     log("split reproduced exactly (configs/split.yaml unchanged)")
@@ -124,12 +124,12 @@ def attach_data():
 def calibrate(model):
     d = REPO / "runs" / model / f"seed{SEED}"
     if (d / "val_scores.parquet").exists():
-        py("calibrate", "--model", model, "--run", d, check=False)
+        py("training/calibrate_thresholds", "--model", model, "--run", d, check=False)
 
 
 def train(model, archive, *extra, check=True):
     rc = py(
-        "train",
+        "training/train",
         "--model",
         model,
         "--data",
@@ -151,9 +151,9 @@ def stage_data():
     pip_install("ultralytics>=8.3", "anomalib>=2.0")
     environment()
     archive = WORK / "TSfabrics.zip"
-    py("download", "--dest", WORK)
+    py("data/download_dataset", "--dest", WORK)
     build_manifest(archive)
-    py("audit_masks", "--archive", archive)
+    py("data/audit_masks", "--archive", archive)
     run(sys.executable, "kaggle/pixel_qa.py", archive)
     dry_run(archive)
 
@@ -191,7 +191,7 @@ def dry_run(archive, models=("resnet18", "unet", "yolov8n", "padim", "patchcore"
         p.write_text(yaml.safe_dump(cfg))
         t = time.time()
         rc = py(
-            "train",
+            "training/train",
             "--model",
             model,
             "--config",
@@ -300,7 +300,7 @@ def stage_cpu_yolo26():
     log(f"{m}: summary={done}, epochs so far={epochs}")
     if not done:
         ok = run_until(
-            [sys.executable, "scripts/train.py", "--model", m, "--data", archive,
+            [sys.executable, "scripts/training/train.py", "--model", m, "--data", archive,
              "--seed", SEED, "--resume"],
             budget_left(),
         )  # fmt: skip
@@ -383,18 +383,18 @@ def stage_eval():
             log(f"run {d}")
     for d in sorted((REPO / "runs").glob("yolov8n/seed*")):
         if (d / "train/weights/best.pt").exists() and not (d / "val_scores.parquet").exists():
-            py("finish_yolo", "--run", d, "--data", archive, check=False)
+            py("training/finish_yolo_run", "--run", d, "--data", archive, check=False)
     # Runs trained before the cleaning rule: re-score pixel metrics with cleaned masks.
     for d in sorted((REPO / "runs").glob("unet/seed*")):
         summ = json.loads((d / "summary.json").read_text())
         if (d / "best.pt").exists() and not summ.get("cleaned_annotations"):
-            py("rescore", "--run", d, "--data", archive, check=False)
+            py("training/rescore_validation", "--run", d, "--data", archive, check=False)
     thr = REPO / "configs/thresholds.yaml"
     for t in sorted(glob.glob("/kaggle/input/**/vi/configs/thresholds.yaml", recursive=True)):
         log(f"thresholds from {t}")
     for d in sorted((REPO / "runs").glob("*/seed*")):
         calibrate(d.parent.name)
-    py("evaluate", "--seed", SEED, check=False)
+    py("evaluation/build_leaderboard", "--seed", SEED, check=False)
     try:
         per_sequence_report()
     except Exception as e:  # diagnostic only; never block the report printout
@@ -498,7 +498,7 @@ def stage_post():
             log(f"{m}: no weights in {d}, skipping")
             continue
         py(
-            "stream_eval",
+            "evaluation/evaluate_streams",
             "--model",
             m,
             "--run",
@@ -514,7 +514,7 @@ def stage_post():
         bench = ["--data", archive, "--manifest", "data/manifest.parquet"]
         bench += ["--warmup", 20, "--frames", 300]
         py(
-            "benchmark",
+            "evaluation/benchmark_latency",
             "--model",
             m,
             "--run",
@@ -529,7 +529,7 @@ def stage_post():
             continue
         ck, onnx_dir = d / CKPT[m], REPO / "artifacts/onnx"
         py(
-            "export",
+            "deployment/export_onnx",
             "--model",
             m,
             "--checkpoint",
@@ -545,7 +545,7 @@ def stage_post():
         onnx = onnx_dir / f"{m}.onnx"
         if onnx.exists():
             py(
-                "benchmark",
+                "evaluation/benchmark_latency",
                 "--model",
                 m,
                 "--run",
@@ -575,7 +575,7 @@ def stage_final():
     merge_threshold_files(
         sorted(glob.glob("/kaggle/input/**/vi/configs/thresholds.yaml", recursive=True))
     )
-    py("evaluate", "--seed", SEED, check=False)
+    py("evaluation/build_leaderboard", "--seed", SEED, check=False)
     import pandas as pd
 
     cand = REPO / "reports/metrics/candidates.csv"
@@ -591,7 +591,7 @@ def stage_final():
         seq = val.groupby("sequence_id")["binary_label"].sum().idxmax()
         out = REPO / "reports/video" / f"{m}_{seq}.mp4"
         py(
-            "video",
+            "deployment/replay_video",
             "--model",
             m,
             "--run",
@@ -663,19 +663,19 @@ def stage_gpu_eval():
     a = [[], []]
     d = run_dir["yolov8n"]
     if has_weights("yolov8n", d) and not (d / "val_scores.parquet").exists():
-        a[0].append(("finish_yolo", ["--run", d, "--data", archive], {}))
+        a[0].append(("training/finish_yolo_run", ["--run", d, "--data", archive], {}))
     d = run_dir["unet"]
     if has_weights("unet", d):
         summ = json.loads((d / "summary.json").read_text())
         if not summ.get("cleaned_annotations") and not summ.get(
             "rescored_with_cleaned_annotations"
         ):
-            a[1].append(("rescore", ["--run", d, "--data", archive], {}))
+            a[1].append(("training/rescore_validation", ["--run", d, "--data", archive], {}))
     on_gpus(a)
     for m, d in run_dir.items():
         if (d / "val_scores.parquet").exists():
             calibrate(m)
-    py("evaluate", "--seed", SEED, check=False)
+    py("evaluation/build_leaderboard", "--seed", SEED, check=False)
     try:
         per_sequence_report()
     except Exception as e:  # diagnostic only
@@ -698,7 +698,7 @@ def stage_gpu_eval():
             if has_weights(m, run_dir[m]):
                 args = ["--model", m, "--run", run_dir[m], "--data", archive, "--device", "cuda"]
                 args += ["--calibrate-pixel", "--corruptions", corr, "--thresholds", thr]
-                b[g].append(("stream_eval", args, {}))
+                b[g].append(("evaluation/evaluate_streams", args, {}))
     on_gpus(b)
     merge_threshold_files([REPO / f"configs/thresholds_gpu{g}.yaml" for g in range(2)])
 
@@ -710,7 +710,7 @@ def stage_gpu_eval():
         if not has_weights(m, d):
             continue
         py(
-            "benchmark",
+            "evaluation/benchmark_latency",
             "--model",
             m,
             "--run",
@@ -724,7 +724,7 @@ def stage_gpu_eval():
         if m in ONNX_MODELS:
             onnx_dir = REPO / "artifacts/onnx"
             py(
-                "export",
+                "deployment/export_onnx",
                 "--model",
                 m,
                 "--checkpoint",
@@ -740,7 +740,7 @@ def stage_gpu_eval():
             onnx = onnx_dir / f"{m}.onnx"
             if onnx.exists():
                 py(
-                    "benchmark",
+                    "evaluation/benchmark_latency",
                     "--model",
                     m,
                     "--run",
@@ -756,7 +756,7 @@ def stage_gpu_eval():
     print_files(files)
 
     # D. Final ranking with event and speed metrics, demo video of the top candidate.
-    py("evaluate", "--seed", SEED, check=False)
+    py("evaluation/build_leaderboard", "--seed", SEED, check=False)
     import pandas as pd
 
     cand = REPO / "reports/metrics/candidates.csv"
@@ -772,7 +772,7 @@ def stage_gpu_eval():
         seq = val.groupby("sequence_id")["binary_label"].sum().idxmax()
         out = REPO / "reports/video" / f"{m}_{seq}.mp4"
         py(
-            "video",
+            "deployment/replay_video",
             "--model",
             m,
             "--run",
@@ -834,7 +834,7 @@ def stage_dry_test():
     for m in ready:
         args = ["--model", m, "--run", run_dir[m], "--data", archive, "--split", "val"]
         args += ["--max-sequences", 1, "--max-frames", 30, "--corruptions", "contrast:moderate"]
-        py("stream_eval", *args, check=False)
+        py("evaluation/evaluate_streams", *args, check=False)
     log(f"ready for test: {ready}")
 
 
@@ -852,7 +852,7 @@ def stage_gpu_test():
             if m in ready:
                 args = ["--model", m, "--run", run_dir[m], "--data", archive, "--device", "cuda"]
                 args += ["--split", "test", "--corruptions", corr]
-                jobs[g].append(("stream_eval", args, {}))
+                jobs[g].append(("evaluation/evaluate_streams", args, {}))
     on_gpus(jobs)
     import pandas as pd
 
@@ -939,33 +939,54 @@ def stage_final_jobs():
             return
         thr = REPO / f"configs/thresholds_{m}.yaml"
         if not dry and is_yolo(m) and not (d / "val_scores.parquet").exists():
-            job("finish_yolo", "--run", d, "--data", archive)
+            job("training/finish_yolo_run", "--run", d, "--data", archive)
         if not dry and m == "unet":
             summ = json.loads((d / "summary.json").read_text())
             if not summ.get("cleaned_annotations") and not summ.get(
                 "rescored_with_cleaned_annotations"
             ):
-                job("rescore", "--run", d, "--data", archive)
+                job("training/rescore_validation", "--run", d, "--data", archive)
         if (d / "val_scores.parquet").exists():
-            py("calibrate", "--model", m, "--run", d, "--thresholds", thr, check=False)
+            py(
+                "training/calibrate_thresholds",
+                "--model",
+                m,
+                "--run",
+                d,
+                "--thresholds",
+                thr,
+                check=False,
+            )
         if dry and not thr.exists():
             thr.write_text(f"models:\n  {m}:\n    image: 0.5\n")  # dry run only
         common = ["--model", m, "--run", d, "--data", archive, "--device", device]
         common += ["--thresholds", thr, "--corruptions", "moderate", "--io-workers", 2]
         pix = [] if m == "resnet18" or is_yolo(m) else ["--calibrate-pixel"]
-        if job("stream_eval", *common, "--split", "val", "--only", "clean", *pix, *debug):
+        if job(
+            "evaluation/evaluate_streams",
+            *common,
+            "--split",
+            "val",
+            "--only",
+            "clean",
+            *pix,
+            *debug,
+        ):
             log(f"{m}: validation job failed, no test jobs")
             return
         split = ["--split", "val"] if dry else ["--split", "test"]
         ts = [
-            threading.Thread(target=job, args=("stream_eval", *common, *split, "--only", c, *debug))
+            threading.Thread(
+                target=job,
+                args=("evaluation/evaluate_streams", *common, *split, "--only", c, *debug),
+            )
             for c in CONDITIONS
         ]
         for t in ts:
             t.start()
         for t in ts:
             t.join()
-        py("stream_eval", *common, *split, "--assemble", check=False)
+        py("evaluation/evaluate_streams", *common, *split, "--assemble", check=False)
         log(f"{m}: all jobs done")
 
     chains = [threading.Thread(target=chain, args=(m,)) for m in models]
@@ -975,7 +996,7 @@ def stage_final_jobs():
         t.join()
     merge_threshold_files(sorted((REPO / "configs").glob("thresholds_*.yaml")))
     if not dry:
-        py("evaluate", "--seed", SEED, check=False)
+        py("evaluation/build_leaderboard", "--seed", SEED, check=False)
         rows = []
         for m in models:
             f = REPO / "runs" / m / f"seed{SEED}" / "test_metrics.json"
@@ -1023,9 +1044,9 @@ def stage_pc_calib():
     copy_runs("/kaggle/input/**/vi/runs/*/seed*", ["patchcore"])
     d = REPO / "runs/patchcore" / f"seed{SEED}"
     thr = REPO / "configs/thresholds_patchcore.yaml"
-    py("calibrate", "--model", "patchcore", "--run", d, "--thresholds", thr)
+    py("training/calibrate_thresholds", "--model", "patchcore", "--run", d, "--thresholds", thr)
     py(
-        "stream_eval",
+        "evaluation/evaluate_streams",
         "--model",
         "patchcore",
         "--run",
@@ -1059,7 +1080,7 @@ def stage_pc_shards():
             args = ["--model", "patchcore", "--run", d, "--data", archive, "--split", "test"]
             args += ["--thresholds", thr, "--only", c, "--frame-shard", f"{k * PC_PROCS + j}/{n}"]
             args += ["--io-workers", 1]
-            jobs[j].append(("stream_eval", args, {}))
+            jobs[j].append(("evaluation/evaluate_streams", args, {}))
     import threading
 
     def worker(js):
@@ -1092,9 +1113,9 @@ def stage_pc_merge():
     n = PC_SESSIONS * PC_PROCS
     args = ["--model", "patchcore", "--run", d, "--data", archive, "--split", "test"]
     args += ["--thresholds", thr, "--only", conds, "--merge-frame-shards", n]
-    py("stream_eval", *args)
+    py("evaluation/evaluate_streams", *args)
     if "," in conds:
-        py("stream_eval", *args[:8], "--assemble", check=False)
+        py("evaluation/evaluate_streams", *args[:8], "--assemble", check=False)
     print_files(
         [d / "test_metrics.json", d / "test_event_metrics.json", d / "test_robustness.csv"]
         + sorted((d / "conditions").glob("*.json"))
@@ -1115,7 +1136,7 @@ def stage_thr_score():
     out = REPO / "reports/thresholds"
     py_env(
         {"OMP_NUM_THREADS": "4", "MKL_NUM_THREADS": "4"},
-        "threshold_sweep",
+        "evaluation/sweep_alarm_thresholds",
         "--phase",
         "score",
         "--model",
@@ -1148,7 +1169,7 @@ def stage_thr_sweep():
             files.append(hits[0])
         spec[m] = ",".join(files)
     py(
-        "threshold_sweep",
+        "evaluation/sweep_alarm_thresholds",
         "--phase",
         "sweep",
         "--data",
@@ -1203,7 +1224,7 @@ def stage_miss():
             files.append(hits[0])
         spec[m] = ",".join(files)
     py(
-        "miss_analysis",
+        "evaluation/analyze_missed_events",
         "--yolo",
         spec["yolov8n"],
         "--unet",
@@ -1228,7 +1249,7 @@ def stage_deploy():
     rep = REPO / "reports/deploy"
     py_env(
         {"OMP_NUM_THREADS": "4", "MKL_NUM_THREADS": "4"},
-        "deploy_build",
+        "deployment/build_deployment",
         "--yolo-run",
         REPO / "runs/yolov8n" / f"seed{SEED}",
         "--unet-run",
@@ -1261,7 +1282,7 @@ def stage_deploy_test():
     rep = REPO / "reports/deploy"
     py_env(
         {"OMP_NUM_THREADS": "4", "MKL_NUM_THREADS": "4"},
-        "deploy_test",
+        "deployment/evaluate_on_test",
         "--yolo",
         onnx["yolov8n"],
         "--unet",

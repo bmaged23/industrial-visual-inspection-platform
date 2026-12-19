@@ -1,37 +1,66 @@
-# VisionInspect: fabric defect inspection
+<div align="center">
+
+# VisionInspect
+
+**Real-time fabric defect inspection: detect, outline and alarm on defects in continuous
+textile footage.**
 
 [![CI](https://github.com/bmaged23/industrial-visual-inspection-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/bmaged23/industrial-visual-inspection-platform/actions/workflows/ci.yml)
-![Python 3.11-3.12](https://img.shields.io/badge/python-3.11%E2%80%933.12-blue)
-![ONNX Runtime](https://img.shields.io/badge/serving-ONNX%20Runtime-005CED)
-![Docker](https://img.shields.io/badge/docker-GHCR-2496ED)
-![Data: CC BY 4.0](https://img.shields.io/badge/data-CC%20BY%204.0-lightgrey)
-
-End-to-end visual inspection for continuous textile footage: six models trained and compared
-on a real industrial dataset under one fair protocol, then the best two deployed as a GPU
-service that screens every frame, outlines defects and raises alarms.
+![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB)
+![PyTorch](https://img.shields.io/badge/training-PyTorch-EE4C2C)
+![ONNX Runtime](https://img.shields.io/badge/serving-ONNX%20Runtime%20(CUDA)-005CED)
+![Docker](https://img.shields.io/badge/image-ghcr.io-2496ED)
+![Data](https://img.shields.io/badge/data-TSFabrics%20CC%20BY%204.0-lightgrey)
 
 <!-- DEMO_GIF -->
 
+</div>
+
+Six model families were trained and compared on a real industrial dataset under one fair,
+leakage-free protocol. The best two were then shipped as a GPU service. **YOLOv8n** screens
+every frame, **U-Net** outlines the defect on flagged frames, and an **event tracker** turns
+detections into alarms. Everything is reproducible from versioned code, with no thresholds
+tuned on test data.
+
+## Highlights
+
+- **Fair model selection.** Supervised (ResNet-18, U-Net, YOLOv8n) and anomaly detection
+  (PaDiM, PatchCore, EfficientAD) were trained with identical data, split and metrics. Results
+  are reported with sequence-level bootstrap confidence intervals and under 5 image corruptions.
+- **No leakage.** Recordings are split by condition (texture, speed, lighting), so
+  near-identical frames never cross train/test. Every threshold was frozen on validation, and
+  the test split was read once.
+- **Alarm-level evaluation.** Beyond frame AUROC, the system is scored the way an operator
+  sees it: defect events caught versus false alarms per hour.
+- **Production path.** ONNX export with PyTorch parity < 1e-5, FastAPI service with Prometheus
+  metrics, and a self-contained CPU/GPU Docker image with both models inside. CI covers lint,
+  tests, smoke training and an image scan.
+- **Honest reporting.** The limits (rare defect types, lighting coverage) are measured and
+  written down, not hidden.
+
 ## Results
 
-Six model families were trained on [TSFabrics](https://doi.org/10.6084/m9.figshare.29573381)
-(93,196 frames of moving fabric) with a group split by recording condition, so near-identical
-frames never leak between train and test. Every threshold was chosen on validation only; the
-test split was read once.
+**Model comparison.** Frame-level, validation and sealed test. CIs come from resampling whole
+test sequences.
 
 | Model | Family | Val AUROC | Val AP | Test AUROC [95% CI] | Test AP | Worst corruption (test AUROC) |
 |---|---|---|---|---|---|---|
-| **YOLOv8n** | Detector | **0.910** | 0.776 | **0.998** [0.996, 0.999] | 0.937 | **0.956** |
+| **YOLOv8n** | Detector | 0.910 | 0.776 | **0.998** [0.996, 0.999] | 0.937 | **0.956** |
 | **U-Net** | Segmentation | 0.811 | 0.572 | 0.990 [0.986, 0.996] | **0.951** | 0.740 |
-| ResNet-18 | Classifier | 0.917 | **0.840** | 0.821 [0.406, 1.000] | 0.761 | 0.545 |
+| ResNet-18 | Classifier | **0.917** | **0.840** | 0.821 [0.406, 1.000] | 0.761 | 0.545 |
 | PaDiM | Anomaly | 0.850 | 0.345 | 0.725 [0.282, 0.899] | 0.417 | 0.623 |
 | PatchCore | Anomaly | 0.421 | 0.011 | 0.593 [0.252, 0.849] | 0.031 | 0.423 |
 | EfficientAD | Anomaly | 0.337 | 0.009 | 0.439 [0.234, 0.757] | 0.024 | 0.350 |
 
-Corruptions: brightness up/down, contrast, Gaussian noise, motion blur (moderate). Full numbers:
-[model_comparison.csv](reports/metrics/model_comparison.csv).
+Why YOLOv8n + U-Net:
+- YOLOv8n is the most robust screen: it keeps 0.956 AUROC under motion blur, where every other
+  model drops to 0.74 or below. It also gives boxes for the tracker.
+- U-Net adds pixel-accurate outlines (test AUPRO@5% 0.960) for severity.
+- ResNet-18 ranks best on validation, but it generalizes poorly across sequences: its test CI
+  spans 0.41 to 1.00.
+- Full table: [`model_comparison.csv`](reports/metrics/model_comparison.csv).
 
-**Deployed pipeline** (YOLOv8n + U-Net + event tracker, setting frozen on validation):
+**Deployed system** (thresholds and tracker frozen on validation):
 
 | Split | Defect events caught | False alarms | Notes |
 |---|---|---|---|
@@ -40,75 +69,107 @@ Corruptions: brightness up/down, contrast, Gaussian noise, motion blur (moderate
 
 | Hardware (ONNX Runtime) | YOLOv8n per frame | U-Net per flagged frame |
 |---|---|---|
-| GTX 1660 Ti laptop GPU | GPU_YOLO | GPU_UNET |
-| 4-core CPU (Kaggle) | 102 ms | 603 ms |
+| GTX 1660 Ti laptop GPU (CUDA) | GPU_YOLO | GPU_UNET |
+| 4-core CPU | 102 ms | 603 ms |
 
-**Honest limits.** All holes and most dropped stitches are caught, but rare defect types
-(color deviation, oil stain, distortion: 10 to 28 frames each in the whole dataset) are missed.
-That is a data limit, not a threshold choice. Dark lighting appears only in validation and test
-under this split; a rebalanced split is being evaluated as a separate experiment. Details in the
-[model card](docs/model_card.md).
+**Limits.**
+- Every hole and most dropped stitches are caught.
+- Rare types are missed: color deviation, oil stain and distortion have only 10 to 28 frames
+  each in the whole dataset. That is a data limit; lowering the threshold doesn't recover them.
+- Dark lighting appears only in validation and test under this split.
+- See the [model card](docs/model_card.md).
 
-## How it works
+## Architecture
 
 ```mermaid
 flowchart LR
-    CAM[Camera frames<br/>800x640, 30 fps] --> API[FastAPI<br/>POST /inspect]
-    API --> YOLO[YOLOv8n ONNX<br/>every frame]
-    YOLO -- "box conf >= 0.60" --> UNET[U-Net ONNX<br/>flagged frames only]
-    YOLO --> TRK[Event tracker<br/>3 hits in 10 frames]
-    UNET --> OUT[Outlines + severity]
-    TRK --> ALARM[Alarms]
-    OUT --> RESP[JSON response]
+    CAM["Camera<br/>800x640 @ 30 fps"] --> API["FastAPI<br/>POST /inspect"]
+    API --> YOLO["YOLOv8n (ONNX)<br/>every frame"]
+    YOLO -- "conf ≥ 0.60" --> UNET["U-Net (ONNX)<br/>flagged frames only"]
+    YOLO --> TRK["Event tracker<br/>3 hits in 10 frames"]
+    UNET --> SEV["Outlines + severity"]
+    TRK --> ALARM["Alarm"]
+    SEV --> RESP["JSON response"]
     ALARM --> RESP
-    ALARM --> DB[(Events SQLite)]
-    API --> PROM[/metrics: Prometheus/] --> GRAF[Grafana]
+    ALARM --> DB[("Event log")]
+    API --> PROM["Prometheus /metrics"] --> GRAF["Grafana"]
 ```
 
-Training and evaluation ran on Kaggle (T4 GPU for training, CPU sessions for evaluation),
-driven by versioned kernels that embed the exact commit they run (`kaggle/`,
-`scripts/kaggle_build.py`). ONNX matches PyTorch to < 1e-5.
+U-Net runs only on the roughly 0.7% of frames YOLOv8n flags. That keeps the pixel-level model
+off the critical path while every alarm still gets an outline. Package-level design:
+[docs/architecture.md](docs/architecture.md).
 
-## Run it
+## Quick start
 
-**Docker (models included):**
+**Run the service** (both models are inside the image):
 
 ```bash
 docker run --rm -p 8000:8000 ghcr.io/bmaged23/visioninspect:cpu
-docker run --rm --gpus all -p 8000:8000 ghcr.io/bmaged23/visioninspect:gpu    # NVIDIA GPU
-curl -F "file=@frame.png;type=image/png" -F stream_id=line1 localhost:8000/inspect
+docker run --rm --gpus all -p 8000:8000 ghcr.io/bmaged23/visioninspect:gpu   # NVIDIA GPU
+
+curl -F "file=@frame.png;type=image/png" -F stream_id=line-1 localhost:8000/inspect
 ```
 
-**From source:**
+**Develop:**
 
 ```bash
-make setup && make test                       # needs uv
-pip install onnxruntime-gpu fastapi uvicorn prometheus-client python-multipart
-VI_DEPLOY=configs/deploy.yaml VI_YOLO_ONNX=yolov8n.onnx VI_UNET_ONNX=unet.onnx \
-VI_PROVIDERS=CUDAExecutionProvider,CPUExecutionProvider \
-  uvicorn visioninspect.serving.app:create_app --factory --port 8000
-python scripts/bench_onnx.py --yolo yolov8n.onnx --unet unet.onnx     # speed on your machine
-python scripts/soak_test.py --frames-dir frames/ --minutes 10          # sustained 30 fps load
+make setup && make test            # uv; unit + integration tests on a synthetic dataset
+make smoke                         # trains all six models for a few steps on CPU
 ```
 
-Reproduce training and evaluation: see [notebooks/](notebooks/) and
-[docs/architecture.md](docs/architecture.md). Project status: [STATUS.md](STATUS.md).
+**Reproduce**, step by step (each script documents its arguments, see
+[scripts/](scripts/README.md)):
 
-## Repository map
+```bash
+python scripts/data/build_index.py                     # index the 9.2 GB zip remotely
+python scripts/data/make_split.py                      # group split + manifest
+python scripts/training/train.py --model yolov8n --data TSfabrics.zip
+python scripts/evaluation/evaluate_streams.py --model yolov8n --run runs/yolov8n/seed42 ...
+python scripts/evaluation/sweep_alarm_thresholds.py ...  # alarm setting on validation
+python scripts/deployment/build_deployment.py ...        # ONNX export, parity, val replay
+python scripts/deployment/evaluate_on_test.py ...        # one sealed-test run + demo video
+```
 
-| Path | What |
+Training and full-dataset evaluation ran on Kaggle. [kaggle/](kaggle/README.md) builds kernels
+that embed the exact commit they run.
+
+## Repository structure
+
+```
+├── src/visioninspect/
+│   ├── data/            dataset index (remote zip), label cleaning, group split, loaders
+│   ├── models/          ResNet-18, U-Net, YOLOv8n, PaDiM, PatchCore, EfficientAD
+│   ├── training/        training loop, validation-only threshold calibration
+│   ├── inference/       PyTorch/ONNX backends, ONNX export, deployed pipeline
+│   ├── postprocessing/  regions + severity, event tracker, overlays
+│   ├── evaluation/      event matching, bootstrap CIs, robustness, deployment replay
+│   ├── metrics/         AUROC/AP, AUPRO, overlap metrics
+│   ├── serving/         FastAPI service, worker, operator dashboard
+│   └── mlops/           model registry with release gates, drift monitor, provenance
+├── scripts/             CLI entry points: data/ training/ evaluation/ deployment/
+├── configs/             data source, frozen split, model recipes, thresholds, deploy setting
+├── deploy/              Docker images, Compose stack, Prometheus, Grafana
+├── kaggle/              kernel builder and stage runner (GPU training, CPU evaluation)
+├── reports/             every number above, with the script that produced it
+├── space/               Hugging Face Space demo (Gradio)
+├── tests/               unit + end-to-end tests on a synthetic TSFabrics-shaped dataset
+└── docs/                architecture, model card, original specification
+```
+
+## Engineering
+
+| Area | What's in place |
 |---|---|
-| `src/visioninspect/data` | Dataset index (remote zip, no download), group split, label cleaning, loaders |
-| `src/visioninspect/models` | ResNet-18, U-Net, YOLOv8n, PaDiM, PatchCore, EfficientAD |
-| `src/visioninspect/evaluation`, `metrics` | Frame, pixel (AUPRO) and event metrics, bootstrap CIs, robustness |
-| `src/visioninspect/pipeline.py` | Deployed pipeline: YOLO screening, U-Net outlines, tracker |
-| `src/visioninspect/api` | FastAPI service, rate limiting, Prometheus metrics, drift monitor |
-| `deploy/` | Dockerfiles, Compose stack (API, Prometheus, Grafana, MLflow, Airflow) |
-| `kaggle/`, `scripts/` | Kaggle stages and every training / evaluation / deployment step |
-| `reports/` | Data QA, metrics, thresholds, deployment results |
+| Testing | 76 tests: metrics, splits, tracker, ONNX parity, API, end-to-end replay on synthetic data |
+| CI | Ruff lint/format, tests, smoke training of all six models, Docker build + smoke run, Trivy scan |
+| Serving | ONNX Runtime (CUDA or CPU), rate limiting, upload limits, timeouts, health/readiness probes |
+| Observability | Prometheus metrics (latency, flagged frames, alarms, drift PSI), Grafana dashboard, alert rules |
+| MLOps | MLflow registry with release gates and rollback, Airflow retraining DAG, run provenance |
+| Release | `publish` workflow: images to GHCR, models + model card + demo Space to Hugging Face |
 
-## Data
+## Data and license
 
-TSFabrics, Ni et al. (2026), CC BY 4.0,
-[doi:10.6084/m9.figshare.29573381](https://doi.org/10.6084/m9.figshare.29573381). Known annotation
-problems and the label-cleaning rule are in [reports/data_qa](reports/data_qa/README.md).
+[TSFabrics](https://doi.org/10.6084/m9.figshare.29573381), Ni et al. (2026), CC BY 4.0:
+93,196 frames, 22 sequences, 7 defect types with pixel masks. Annotation issues found and the
+cleaning rule applied are documented in [reports/data_qa](reports/data_qa/README.md).
+Project status and decisions: [STATUS.md](STATUS.md).

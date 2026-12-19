@@ -49,13 +49,13 @@ Earlier findings (the first two are now addressed by the deployed setting):
 | M3 Localization, severity, events | IN PROGRESS (code done) | `postprocess.py`, `events.py`, `render.py`; tests for empty, multi-component, overlapping, full-frame masks, cutline-only frames, coordinate roundtrip, tracker. Left: ground-truth event annotation protocol and manual verification |
 | M4 Evaluation | DONE | Val + sealed test for all six models (`reports/metrics/`). Alarm thresholds and tracker re-picked on validation against a false-alarm budget (`reports/thresholds/`) |
 | M5 Robustness | DONE | Five moderate corruptions on test for all six models (`reports/metrics/<model>_test_robustness.csv`) |
-| M6 Optimization and video | IN PROGRESS | YOLOv8n + U-Net exported to ONNX on Kaggle (`scripts/deploy_build.py`, vi-deploy output `artifacts/deploy/`), parity and CPU speed in `reports/deploy/`. Left: speed on the target hardware (GPU / OpenVINO), video demo |
+| M6 Optimization and video | IN PROGRESS | YOLOv8n + U-Net exported to ONNX on Kaggle (`scripts/deployment/build_deployment.py`, vi-deploy output `artifacts/deploy/`), parity and CPU speed in `reports/deploy/`. Left: speed on the target hardware (GPU / OpenVINO), video demo |
 | M7.1 API and dashboard | IN PROGRESS (code done) | `api/app.py` (POST /inspect runs the deployed pipeline per camera stream), `pipeline.py`, `api/worker.py`, `dashboard.py`; tests pass |
 | M7.2 Docker and Compose | IN PROGRESS | `deploy/`. Not built yet: the cloud sandbox has no Docker. CI builds and smoke-runs the image |
 | M7.3 CI/CD | IN PROGRESS | `ci.yml` (lint, tests, smoke train of all six models, Docker build, Trivy), `release.yml` (Docker Hub, attestations, production approval). Needs DOCKERHUB secrets |
 | M7.4 MLflow, Airflow, rollback | IN PROGRESS (code done) | `tracking.py` (registry requires gates and a named approver, rollback), `dags/retrain_pipeline.py`, compose `mlops` profile |
-| M7.5–M7.6 Reliability, soak | NOT STARTED | `scripts/soak_test.py` written; needs the running stack |
-| M7.7–M7.8 Publication, demo video | NOT STARTED | `scripts/publish.py` dry run only. Needs owner approval and license checks |
+| M7.5–M7.6 Reliability, soak | NOT STARTED | `scripts/deployment/soak_test.py` written; needs the running stack |
+| M7.7–M7.8 Publication, demo video | NOT STARTED | `scripts/deployment/release_checklist.py` dry run only. Needs owner approval and license checks |
 | Notebooks 00–07 | IN PROGRESS | `notebooks/`; call the scripts. Not yet run on Kaggle/Colab |
 
 ## Deviations from the spec

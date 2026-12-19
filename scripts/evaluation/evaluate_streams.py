@@ -1,6 +1,7 @@
 """Event-level and robustness evaluation on ordered validation sequences (spec M3-M5).
 
-python scripts/stream_eval.py --model unet --run runs/unet/seed42 --data TSfabrics.zip \
+python scripts/evaluation/evaluate_streams.py --model unet --run runs/unet/seed42 \
+    --data TSfabrics.zip \
     --calibrate-pixel --corruptions moderate
 
 1. (--calibrate-pixel) Freeze a pixel threshold on validation: every validation defect frame
@@ -38,7 +39,7 @@ from visioninspect.data.frames import FrameStore
 from visioninspect.evaluation.events import (
     MatchConfig,
     false_events_per_minute,
-    gt_frame_boxes,
+    ground_truth_events,
     match_events,
 )
 from visioninspect.evaluation.robustness import LEVELS, Corruption, degradation_pp, moderate_gates
@@ -49,9 +50,9 @@ from visioninspect.postprocessing.event_tracker import (
     Detection,
     EventTracker,
     TrackerConfig,
-    candidate_gt_events,
 )
 from visioninspect.training.calibration import load, pixel_threshold
+from visioninspect.utils import say
 
 YOLO = {"yolov8n", "yolo26n", "yolo26s", "yolo26m", "yolo26l"}
 SUPPORTED = {"resnet18", "unet", "padim", "patchcore", "efficient_ad"} | YOLO
@@ -70,10 +71,6 @@ def corruption_list(spec: str) -> list[Corruption]:
         name, level = item.split(":")
         out.append(Corruption(name, level))
     return out
-
-
-def say(msg):
-    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
 class Progress:
@@ -508,10 +505,7 @@ def main(argv=None):
     if a.calibrate_only:
         say(f"{a.model}: frozen pixel threshold {pred.thr.pixel}, AUPRO range {map_range}")
         return
-    gt = candidate_gt_events(ev)
-    for e in gt:
-        e["frame_boxes"] = gt_frame_boxes(ev, store, e)
-    gt = [e for e in gt if e["frame_boxes"]]
+    gt = ground_truth_events(ev, store)
 
     rows = []
     conds = [None] + corruption_list(a.corruptions)

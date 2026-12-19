@@ -4,7 +4,11 @@ import pytest
 import yaml
 
 from visioninspect.evaluation.bootstrap import group_bootstrap, paired_difference
-from visioninspect.evaluation.events import false_events_per_minute, match_events
+from visioninspect.evaluation.events import (
+    candidate_gt_events,
+    false_events_per_minute,
+    match_events,
+)
 from visioninspect.evaluation.leaderboard import rank, top_candidates
 from visioninspect.evaluation.robustness import (
     Corruption,
@@ -17,7 +21,6 @@ from visioninspect.postprocessing.event_tracker import (
     Detection,
     EventTracker,
     TrackerConfig,
-    candidate_gt_events,
 )
 from visioninspect.postprocessing.regions import (
     PostprocessConfig,

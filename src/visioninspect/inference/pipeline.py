@@ -1,9 +1,9 @@
 """Deployed inspection pipeline: YOLOv8n screens every frame, U-Net outlines flagged frames.
 
 Alarm decisions come only from YOLOv8n boxes and the event tracker, exactly as the setting
-was picked on validation (scripts/threshold_sweep.py, ``--tracker-grid``). U-Net runs only on
-frames YOLOv8n flags and adds defect outlines and pixel areas to the output; it never changes
-which frames are flagged or which events fire.
+was picked on validation (scripts/evaluation/sweep_alarm_thresholds.py, ``--tracker-grid``).
+U-Net runs only on frames YOLOv8n flags and adds defect outlines and pixel areas to the output;
+it never changes which frames are flagged or which events fire.
 
 Both models run in ONNX Runtime, so the service needs neither PyTorch nor Ultralytics.
 ``YoloOnnx`` reproduces Ultralytics' predict path for this camera: rectangular letterbox

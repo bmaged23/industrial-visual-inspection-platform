@@ -65,19 +65,22 @@ with DAG(
     )
     retrain = BashOperator(
         task_id="retrain",
-        bash_command=f"cd {REPO} && python scripts/train.py --model "
+        bash_command=f"cd {REPO} && python scripts/training/train.py --model "
         "{{ var.value.get('vi_model', 'unet') }} --data {{ var.value.vi_data }} "
         "--manifest {{ var.value.vi_new_labels_manifest }}",
     )
     skip = BashOperator(task_id="skip_retrain", bash_command="echo 'not authorised or no labels'")
     evaluate = BashOperator(
         task_id="evaluate",
-        bash_command=f"cd {REPO} && python scripts/evaluate.py",
+        bash_command=f"cd {REPO} && python scripts/evaluation/build_leaderboard.py",
         trigger_rule="none_failed_min_one_success",
     )
     optimise = BashOperator(
         task_id="optimise_validate",
-        bash_command=f"cd {REPO} && echo 'run scripts/export.py and benchmark.py on target'",
+        bash_command=(
+            f"cd {REPO} && echo 'run scripts/deployment/export_onnx.py "
+            "and scripts/deployment/benchmark_onnx.py on the target'"
+        ),
     )
     approval = PythonSensor(
         task_id="manual_approval",

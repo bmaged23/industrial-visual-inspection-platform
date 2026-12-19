@@ -1,6 +1,7 @@
 """Batch-1 end-to-end latency and throughput (spec M6.2). Run on the target hardware.
 
-  python scripts/benchmark.py --model unet --checkpoint runs/unet/seed42/best.pt \
+  python scripts/evaluation/benchmark_latency.py --model unet \
+      --checkpoint runs/unet/seed42/best.pt \
       --data TSfabrics.zip --manifest data/manifest.parquet [--onnx artifacts/onnx/unet.onnx]
 """
 

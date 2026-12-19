@@ -1,8 +1,9 @@
 """Train one model on the frozen split (spec M1.4, M2.2).
 
-  python scripts/train.py --model resnet18 --data TSfabrics.zip --manifest data/manifest.parquet
-  python scripts/train.py --model unet --smoke          # synthetic archive, tiny, CPU
-  python scripts/train.py --model resnet18 --overfit 2  # overfit two training batches
+  python scripts/training/train.py --model resnet18 --data TSfabrics.zip \
+      --manifest data/manifest.parquet
+  python scripts/training/train.py --model unet --smoke          # synthetic archive, tiny, CPU
+  python scripts/training/train.py --model resnet18 --overfit 2  # overfit two training batches
 
 Supervised: resnet18, unet (this repo), yolov8n (Ultralytics).
 Anomaly (normal-only): padim, patchcore (this repo, see models/anomaly.py), efficient_ad

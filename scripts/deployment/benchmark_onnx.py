@@ -4,7 +4,8 @@ Times YOLOv8n (every frame) and U-Net (flagged frames only) with the same pre/po
 as the service, on synthetic 800 x 640 frames (latency does not depend on frame content), and
 the whole pipeline at the validation flag rate. Reports which execution provider really ran.
 
-  python scripts/bench_onnx.py --yolo yolov8n.onnx --unet unet.onnx --out bench_gpu.json
+  python scripts/deployment/benchmark_onnx.py --yolo yolov8n.onnx --unet unet.onnx \
+      --out bench_gpu.json
 """
 
 import argparse
@@ -15,9 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-
-def say(msg):
-    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+from visioninspect.utils import say
 
 
 def stats(lat):

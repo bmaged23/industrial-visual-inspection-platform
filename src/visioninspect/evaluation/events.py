@@ -85,3 +85,43 @@ def gt_frame_boxes(manifest, store, event: dict) -> dict:
                 b[:, 3].max(),
             )
     return out
+
+
+def candidate_gt_events(manifest, max_gap: int = 1) -> list[dict]:
+    """Candidate physical events from consecutive true-defect frames per sequence.
+
+    These are CANDIDATES for manual verification (spec page 5), built from labels only, never
+    from model output, and must be frozen before predictions are scored. Recurring defects
+    seen again after a fabric rotation appear as separate candidates and need review.
+    """
+    out = []
+    df = manifest[manifest["binary_label"] == 1].sort_values(["sequence_id", "frame_index"])
+    for seq, g in df.groupby("sequence_id"):
+        frames = g["frame_index"].to_numpy()
+        start = prev = frames[0]
+        for f in list(frames[1:]) + [None]:
+            if f is not None and f - prev <= max_gap:
+                prev = f
+                continue
+            out.append(
+                {
+                    "event_id": f"{seq}:{start}",
+                    "sequence_id": seq,
+                    "start_frame": int(start),
+                    "end_frame": int(prev),
+                    "status": "candidate_unverified",
+                }
+            )
+            if f is not None:
+                start = prev = f
+    return out
+
+
+def ground_truth_events(frames, store) -> list[dict]:
+    """Ground-truth events of ``frames`` (a manifest slice, in any order) with the per-frame
+    union box of the true defect mask, ready for :func:`match_events`. Events whose masks are
+    all empty are dropped, as every evaluation in this project does."""
+    gt = candidate_gt_events(frames)
+    for e in gt:
+        e["frame_boxes"] = gt_frame_boxes(frames, store, e)
+    return [e for e in gt if e["frame_boxes"]]

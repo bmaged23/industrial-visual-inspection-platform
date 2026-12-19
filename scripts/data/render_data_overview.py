@@ -1,7 +1,8 @@
 """Render a data-overview video: one segment per class from train/val (never test), masks
 overlaid, native 30 fps, H.264.
 
-python scripts/data_video.py --out reports/data_qa/data_overview.mp4 [--archive TSfabrics.zip]
+python scripts/data/render_data_overview.py --out reports/data_qa/data_overview.mp4 \
+    [--archive TSfabrics.zip]
 
 Without --archive the frames are read remotely from Figshare with HTTP range requests.
 Defect masks are red, cutline masks orange. Each segment opens with a one-second title card.
@@ -19,8 +20,9 @@ import pandas as pd
 import yaml
 
 from visioninspect.data.archive import open_archive
+from visioninspect.data.constants import FPS
+from visioninspect.data.frames import decode_gray
 
-FPS = 30
 RED, ORANGE = (40, 40, 255), (0, 150, 255)
 _local = threading.local()
 
@@ -32,7 +34,7 @@ def _zip(a):
 
 
 def _gray(z, rel):
-    return cv2.imdecode(np.frombuffer(z.read(rel), np.uint8), cv2.IMREAD_GRAYSCALE)
+    return decode_gray(z.read(rel))
 
 
 def render(a, row):

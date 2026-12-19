@@ -8,7 +8,7 @@ applied identically to every split so the test split stays sealed).
    T1_S164_I192_1, 258-267) are normal: binary_label 0 and no defect mask.
 
 A strip is an 8-connected component at least 95% of the image height and at most 60 px wide
-(the same test as scripts/audit_masks.py).
+(the same test as scripts/data/audit_masks.py).
 """
 
 from __future__ import annotations

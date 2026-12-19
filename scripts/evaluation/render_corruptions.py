@@ -1,6 +1,7 @@
 """Write corrupted copies of validation frames for inspection (spec M5.1-M5.2).
 
-  python scripts/corrupt.py --data TSfabrics.zip --manifest data/manifest.parquet \
+  python scripts/evaluation/render_corruptions.py --data TSfabrics.zip \
+      --manifest data/manifest.parquet \
       --out reports/robustness/examples --limit 4
 Writes before/after PNGs and the exact parameters used, per condition.
 """

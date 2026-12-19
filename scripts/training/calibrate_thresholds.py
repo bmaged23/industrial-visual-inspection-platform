@@ -1,6 +1,6 @@
 """Freeze image (and pixel) thresholds on validation for one model (spec M2.3).
 
-python scripts/calibrate.py --model padim --run runs/padim/seed42 --recall 0.95
+python scripts/training/calibrate_thresholds.py --model padim --run runs/padim/seed42 --recall 0.95
 """
 
 import argparse

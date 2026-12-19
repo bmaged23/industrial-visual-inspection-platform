@@ -8,6 +8,8 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
+from conftest import load_script  # noqa: E402
+
 from visioninspect.data.frames import FrameStore  # noqa: E402
 from visioninspect.inference.backends import Predictor, Thresholds, TorchBackend  # noqa: E402
 from visioninspect.training.trainer import TrainConfig, train  # noqa: E402
@@ -146,7 +148,6 @@ def test_worker_backpressure_and_degraded_state():
 
 
 def test_stream_eval_writes_event_and_robustness(synth, unet_ckpt, tmp_path):
-    import importlib.util
     import json
     import shutil
 
@@ -154,9 +155,7 @@ def test_stream_eval_writes_event_and_robustness(synth, unet_ckpt, tmp_path):
     import yaml
 
     archive, df = synth
-    spec = importlib.util.spec_from_file_location("stream_eval", "scripts/stream_eval.py")
-    se = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(se)
+    se = load_script("scripts/evaluation/evaluate_streams.py")
     run = tmp_path / "unet"
     run.mkdir()
     shutil.copy(unet_ckpt, run / "best.pt")
@@ -196,7 +195,6 @@ def test_stream_eval_writes_event_and_robustness(synth, unet_ckpt, tmp_path):
 
 
 def test_stream_eval_test_split_uses_frozen_thresholds(synth, unet_ckpt, tmp_path):
-    import importlib.util
     import json
     import shutil
 
@@ -205,9 +203,7 @@ def test_stream_eval_test_split_uses_frozen_thresholds(synth, unet_ckpt, tmp_pat
     import yaml
 
     archive, df = synth
-    spec = importlib.util.spec_from_file_location("stream_eval", "scripts/stream_eval.py")
-    se = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(se)
+    se = load_script("scripts/evaluation/evaluate_streams.py")
     run = tmp_path / "unet"
     run.mkdir()
     shutil.copy(unet_ckpt, run / "best.pt")
@@ -237,7 +233,6 @@ def test_stream_eval_test_split_uses_frozen_thresholds(synth, unet_ckpt, tmp_pat
 
 
 def test_stream_eval_one_pass_matches_per_condition_replay(synth, unet_ckpt, tmp_path):
-    import importlib.util
     import shutil
 
     import numpy as np
@@ -247,9 +242,7 @@ def test_stream_eval_one_pass_matches_per_condition_replay(synth, unet_ckpt, tmp
     from visioninspect.inference.backends import Predictor, Thresholds, load_backend
 
     archive, df = synth
-    spec = importlib.util.spec_from_file_location("stream_eval", "scripts/stream_eval.py")
-    se = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(se)
+    se = load_script("scripts/evaluation/evaluate_streams.py")
     run = tmp_path / "unet"
     run.mkdir()
     shutil.copy(unet_ckpt, run / "best.pt")
@@ -266,16 +259,13 @@ def test_stream_eval_one_pass_matches_per_condition_replay(synth, unet_ckpt, tmp
 
 
 def test_stream_eval_frame_shards_match_one_job(synth, unet_ckpt, tmp_path):
-    import importlib.util
     import json
     import shutil
 
     import yaml
 
     archive, df = synth
-    spec = importlib.util.spec_from_file_location("stream_eval", "scripts/stream_eval.py")
-    se = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(se)
+    se = load_script("scripts/evaluation/evaluate_streams.py")
     df = df.copy()
     seqs = sorted(df["sequence_id"].unique())
     df["split"] = ["test" if s in seqs[: len(seqs) // 2 or 1] else "val" for s in df["sequence_id"]]
@@ -315,16 +305,13 @@ def test_stream_eval_frame_shards_match_one_job(synth, unet_ckpt, tmp_path):
 
 
 def test_threshold_sweep_on_validation(synth, unet_ckpt, tmp_path):
-    import importlib.util
     import json
     import shutil
 
     import pandas as pd
 
     archive, df = synth
-    spec = importlib.util.spec_from_file_location("threshold_sweep", "scripts/threshold_sweep.py")
-    ts = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(ts)
+    ts = load_script("scripts/evaluation/sweep_alarm_thresholds.py")
     df = df.copy()
     df["split"] = "val"
     man = tmp_path / "manifest.parquet"
@@ -374,9 +361,7 @@ def test_threshold_sweep_on_validation(synth, unet_ckpt, tmp_path):
             *base,
         ]
     )
-    spec2 = importlib.util.spec_from_file_location("miss_analysis", "scripts/miss_analysis.py")
-    ma = importlib.util.module_from_spec(spec2)
-    spec2.loader.exec_module(ma)
+    ma = load_script("scripts/evaluation/analyze_missed_events.py")
     ma.main(
         [
             "--yolo",
@@ -521,7 +506,6 @@ def test_deploy_build_end_to_end(synth, unet_ckpt, tmp_path):
     """Export, parity, speed and validation replay on synthetic data (pretrained YOLO stand-in)."""
     pytest.importorskip("onnxruntime")
     pytest.importorskip("ultralytics")
-    import importlib.util
     import json
     import shutil
     from pathlib import Path
@@ -540,9 +524,7 @@ def test_deploy_build_end_to_end(synth, unet_ckpt, tmp_path):
     shutil.copy(unet_ckpt, ur / "best.pt")
     cfg = tmp_path / "d.yaml"
     cfg.write_text(Path("configs/deploy.yaml").read_text().replace("[640, 512]", "[64, 64]"))
-    spec = importlib.util.spec_from_file_location("deploy_build", "scripts/deploy_build.py")
-    db = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(db)
+    db = load_script("scripts/deployment/build_deployment.py")
     rep = tmp_path / "rep"
     db.main(
         [
@@ -580,7 +562,6 @@ def _tiny_yolo_onnx(path, hw):
 def test_deploy_test_replay_and_video(synth, unet_ckpt, tmp_path):
     """Frozen-setting replay on the test split with event scoring and a demo MP4."""
     pytest.importorskip("onnxruntime")
-    import importlib.util
     import json
     from pathlib import Path
 
@@ -600,9 +581,7 @@ def test_deploy_test_replay_and_video(synth, unet_ckpt, tmp_path):
         .replace("[512, 640]", "[64, 64]")
         .replace("yolo_threshold: 0.60", "yolo_threshold: 0.0")
     )
-    spec = importlib.util.spec_from_file_location("deploy_test", "scripts/deploy_test.py")
-    dt = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(dt)
+    dt = load_script("scripts/deployment/evaluate_on_test.py")
     rep = tmp_path / "rep"
     dt.main(
         [

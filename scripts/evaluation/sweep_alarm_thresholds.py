@@ -26,26 +26,22 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from visioninspect.data.constants import FPS
 from visioninspect.data.frames import FrameStore
-from visioninspect.evaluation.events import MatchConfig, gt_frame_boxes, match_events
+from visioninspect.evaluation.events import MatchConfig, ground_truth_events, match_events
 from visioninspect.postprocessing.event_tracker import (
     Detection,
     EventTracker,
     TrackerConfig,
-    candidate_gt_events,
 )
 from visioninspect.postprocessing.localization import severity
 from visioninspect.postprocessing.regions import PostprocessConfig, localize
+from visioninspect.utils import say
 
-FPS = 30.0
 PIXEL_THRESHOLDS = [0.5, 0.72, 0.85, 0.95]  # 0.72 is U-Net's frozen calibration value
 MIN_REGION_PX = [1, 256, 1024]
 BUDGETS = [1, 5, 20, 60]
 FPR_GRID = [0.5, 0.3, 0.2, 0.1, 0.05, 0.03, 0.02, 0.01, 0.005, 0.002, 0.001, 0.0005, 0.0]
-
-
-def say(msg):
-    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
 
 def score(a, val, out):
@@ -118,10 +114,7 @@ def replay(frames, flag, dets_of, cfg=None):
 
 def sweep(a, val):
     store = FrameStore(a.data)
-    gt = candidate_gt_events(val)
-    for e in gt:
-        e["frame_boxes"] = gt_frame_boxes(val, store, e)
-    gt = [e for e in gt if e["frame_boxes"]]
+    gt = ground_truth_events(val, store)
 
     def load(spec):  # one file, or comma-separated shard files in shard order
         return [f for p in spec.split(",") for f in json.loads(Path(p).read_text())["frames"]]

@@ -1,6 +1,6 @@
 """Export a trained model to ONNX and check parity against PyTorch (spec M6.1-M6.2).
 
-  python scripts/export.py --model unet --checkpoint runs/unet/seed42/best.pt \
+  python scripts/deployment/export_onnx.py --model unet --checkpoint runs/unet/seed42/best.pt \
       --data TSfabrics.zip --manifest data/manifest.parquet --out artifacts/onnx
 """
 

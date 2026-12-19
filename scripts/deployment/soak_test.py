@@ -5,7 +5,8 @@ looping the given ordered frames with explicit boundary resets, and logs per-min
 p95 latency, errors, alarms and dropped (late) frames.
 Labelled as looped replay: it is not unique footage.
 
-  python scripts/soak_test.py --url http://localhost:8000 --frames-dir frames/ --minutes 60
+  python scripts/deployment/soak_test.py --url http://localhost:8000 --frames-dir frames/ \
+      --minutes 60
 
 With /inspect each loop is sent as its own stream (soak-<loop>), closed at the loop boundary, so
 the event tracker never links the last frame of one loop to the first frame of the next.

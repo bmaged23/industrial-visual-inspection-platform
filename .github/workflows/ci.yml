@@ -39,7 +39,7 @@ jobs:
       - name: Smoke train every model
         run: |
           for m in resnet18 unet padim patchcore yolov8n efficientad; do
-            uv run python scripts/train.py --model $m --smoke --out runs || exit 1
+            uv run python scripts/training/train.py --model $m --smoke --out runs || exit 1
           done
 
   docker:

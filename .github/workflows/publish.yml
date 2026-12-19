@@ -111,5 +111,5 @@ jobs:
           test -n "$HF_TOKEN" || { echo "repository secret HF_TOKEN is not set"; exit 1; }
           pip install -q "huggingface_hub>=0.24"
           mkdir -p space/examples && cp artifacts/deploy/example_*.png space/examples/ || true
-          python scripts/publish_hf.py --user "$HF_USER" --models artifacts/deploy \
+          python scripts/deployment/publish_huggingface.py --user "$HF_USER" --models artifacts/deploy \
             --examples space/examples

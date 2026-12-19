@@ -14,6 +14,11 @@ from visioninspect.data.cleaning import clean_defect_mask
 MASK_THRESHOLD = 128  # configs/data.yaml: some masks have grey edge pixels
 
 
+def decode_gray(data: bytes) -> np.ndarray | None:
+    """PNG/JPEG bytes -> uint8 grayscale H x W (None if undecodable)."""
+    return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
+
+
 class FrameStore:
     """Reads manifest paths (``TSfabrics/...``) from a zip file or an extracted directory.
 
@@ -42,8 +47,7 @@ class FrameStore:
         return (self.root / rel).read_bytes()
 
     def _decode(self, rel: str) -> np.ndarray:
-        buf = np.frombuffer(self.read_bytes(rel), np.uint8)
-        img = cv2.imdecode(buf, cv2.IMREAD_GRAYSCALE)
+        img = decode_gray(self.read_bytes(rel))
         if img is None:
             raise ValueError(f"cannot decode {rel}")
         return img

@@ -168,7 +168,7 @@ class EfficientAdBackend:
 
 
 def load_backend(model: str, run: str | Path, device: str = "cpu"):
-    """Backend for a training run directory as written by scripts/train.py."""
+    """Backend for a training run directory as written by scripts/training/train.py."""
     import json
 
     run = Path(run)

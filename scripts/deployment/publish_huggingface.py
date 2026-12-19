@@ -7,8 +7,8 @@ Space <user>/visioninspect-demo: space/app.py (Gradio), the visioninspect packag
 The token comes from the HF_TOKEN environment variable (a GitHub Actions secret); it is never
 printed or written to disk. --dry-run lists what would be uploaded.
 
-  HF_TOKEN=... python scripts/publish_hf.py --user NAME --models artifacts/deploy \
-      --examples space/examples
+  HF_TOKEN=... python scripts/deployment/publish_huggingface.py --user NAME \
+      --models artifacts/deploy --examples space/examples
 """
 
 import argparse

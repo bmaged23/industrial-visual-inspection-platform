@@ -1,6 +1,7 @@
 """Why defect events are missed on validation, and what raising recall would cost (val only).
 
-Uses the per-frame scores the threshold sweep saved (scripts/threshold_sweep.py --phase score).
+Uses the per-frame scores the threshold sweep saved
+(scripts/evaluation/sweep_alarm_thresholds.py --phase score).
 
 1. Per ground-truth event: defect type, length, mask size, best YOLOv8n confidence and U-Net
    score inside the event, frames over the alarm threshold, caught or missed by the deployed
@@ -15,28 +16,22 @@ Never reads the test split.
 
 import argparse
 import json
-import time
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from visioninspect.data.constants import FPS
 from visioninspect.data.frames import FrameStore
-from visioninspect.evaluation.events import MatchConfig, gt_frame_boxes, match_events
+from visioninspect.evaluation.events import MatchConfig, ground_truth_events, match_events
 from visioninspect.inference.pipeline import DeployConfig
 from visioninspect.postprocessing.event_tracker import (
     Detection,
     EventTracker,
     TrackerConfig,
-    candidate_gt_events,
 )
 from visioninspect.postprocessing.localization import severity
-
-FPS = 30.0
-
-
-def say(msg):
-    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+from visioninspect.utils import say
 
 
 def main(argv=None):
@@ -64,10 +59,7 @@ def main(argv=None):
     idx = {(f["seq"], f["fi"]): i for i, f in enumerate(y)}
     h, w = store.sample(val.iloc[0])[0].shape[:2]
     hours = len(y) / FPS / 3600
-    gt = candidate_gt_events(val)
-    for e in gt:
-        e["frame_boxes"] = gt_frame_boxes(val, store, e)
-    gt = [e for e in gt if e["frame_boxes"]]
+    gt = ground_truth_events(val, store)
     say(f"{len(y)} frames, {len(gt)} events, {hours * 60:.2f} min")
 
     def ybox(i, t):

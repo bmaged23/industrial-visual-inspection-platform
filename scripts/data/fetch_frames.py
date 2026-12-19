@@ -4,7 +4,7 @@ Reads the archive remotely with HTTP range requests (only the zip directory, the
 label CSV and the chosen frames are downloaded), or from a local copy with --archive. Writes the
 frames as PNG named by frame number, the defect masks under masks/, and labels.csv.
 
-  python scripts/fetch_frames.py --sequence T1_S164_I36_1 --frames 600 --out demo_frames
+  python scripts/data/fetch_frames.py --sequence T1_S164_I36_1 --frames 600 --out demo_frames
 """
 
 import argparse
