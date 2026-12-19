@@ -46,9 +46,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     needs: lint-test
-    permissions:
-      contents: read
-      security-events: write
     steps:
       - uses: actions/checkout@v4
       - name: Build image
@@ -65,15 +62,27 @@ jobs:
           mkdir -p secrets && echo x > secrets/postgres_password.txt && echo x > secrets/grafana_admin_password.txt
           cp .env.example .env
           docker compose -f deploy/compose.yaml --profile mlops --profile gpu config -q
-      - name: Vulnerability scan
+      # SARIF upload to code scanning needs GitHub Advanced Security on private repos, so the
+      # report is kept as a build artifact instead. Fixed CRITICAL findings fail the job.
+      - name: Vulnerability report (HIGH, CRITICAL)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
           image-ref: visioninspect:ci
-          format: sarif
-          output: trivy.sarif
+          format: table
+          output: trivy.txt
           severity: CRITICAL,HIGH
           ignore-unfixed: true
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
-          sarif_file: trivy.sarif
+          name: trivy-report
+          path: trivy.txt
+      - name: Fail on fixable CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: visioninspect:ci
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-setup-trivy: true

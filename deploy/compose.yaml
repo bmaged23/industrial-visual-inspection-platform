@@ -25,7 +25,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-      args: {TORCH_INDEX: "https://download.pytorch.org/whl/cu124"}
+      args: {TORCH_INDEX: "https://pypi.org/simple"}  # PyPI torch wheels ship CUDA
     image: ${VI_IMAGE_GPU:-visioninspect:local-gpu}
     environment: {VI_DEVICE: cuda}
     ports: ["8001:8000"]
