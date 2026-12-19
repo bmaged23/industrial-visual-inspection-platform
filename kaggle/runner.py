@@ -259,6 +259,64 @@ def stage_dry_yolo26():
     stage_final_jobs()
 
 
+START = time.time()
+
+
+def budget_left():
+    """Seconds left before this session should stop work and save (VI_BUDGET_H, default 11.3h
+    of Kaggle's 12h cap, leaving time to write outputs)."""
+    return float(os.environ.get("VI_BUDGET_H", "11.3")) * 3600 - (time.time() - START)
+
+
+def run_until(cmd, seconds):
+    """Run cmd; kill its whole process group when the time budget runs out. True if done."""
+    log(f"$ {' '.join(map(str, cmd))} (budget {seconds / 3600:.2f} h)")
+    p = subprocess.Popen(list(map(str, cmd)), cwd=REPO, start_new_session=True)
+    try:
+        rc = p.wait(timeout=max(seconds, 1))
+        log(f"exit {rc}")
+        return rc == 0
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, 9)
+        p.wait()
+        log("time budget reached: stopped; progress is saved and resumes in the next session")
+        return False
+
+
+def stage_cpu_yolo26():
+    """CPU, one YOLO26 size (VI_MODELS), same recipe as YOLOv8n. Resumable across sessions:
+    a follow-up kernel attaches this one's output and continues training from last.pt (saved
+    every epoch with its optimizer and LR schedule), then runs the full val + test evaluation
+    (stage final_jobs, CPU). Work stops before Kaggle's 12-hour cap so outputs are saved."""
+    pip_install("ultralytics>=8.4")
+    environment()
+    archive = attach_data()
+    (m,) = os.environ["VI_MODELS"].split(",")
+    copy_runs("/kaggle/input/**/vi/runs/*/seed*", [m], keep_last=True)
+    d = REPO / "runs" / m / f"seed{SEED}"
+    done = (d / "summary.json").exists()
+    res = d / "train/results.csv"
+    epochs = max(len(res.read_text().splitlines()) - 1, 0) if res.exists() else 0
+    log(f"{m}: summary={done}, epochs so far={epochs}")
+    if not done:
+        ok = run_until(
+            [sys.executable, "scripts/train.py", "--model", m, "--data", archive,
+             "--seed", SEED, "--resume"],
+            budget_left(),
+        )  # fmt: skip
+        if res.exists():
+            print_files([res])
+        if not ok:
+            return
+        calibrate(m)
+    os.environ["VI_DEVICE"] = "cpu"
+    if budget_left() < 1800:
+        log("training done; evaluation runs in the next session")
+        return
+    run_until([sys.executable, "kaggle/runner.py", "final_jobs"], budget_left())
+    print_files(sorted((REPO / "runs").glob(f"{m}/seed*/*metrics*.json")))
+
+
 def stage_gpu_anom():
     pip_install("anomalib>=2.0")
     if not environment()["cuda"]:
@@ -377,7 +435,7 @@ def print_files(files):
             print(f"=====END {f.relative_to(REPO)}=====", flush=True)
 
 
-def copy_runs(pattern, models=None):
+def copy_runs(pattern, models=None, keep_last=False):
     """Copy runs from attached kernels. A run is taken from the first source that holds its
     weights (vi-eval drops Anomalib .ckpt files, so EfficientAD comes from vi-gpu-effad)."""
     for d in sorted(glob.glob(pattern, recursive=True)):
@@ -392,7 +450,9 @@ def copy_runs(pattern, models=None):
         shutil.copytree(
             d,
             dest,
-            ignore=shutil.ignore_patterns("last.pt", "yolo_data", "*.mp4", "last*.ckpt"),
+            ignore=shutil.ignore_patterns(
+                *(() if keep_last else ("last.pt",)), "yolo_data", "*.mp4", "last*.ckpt"
+            ),
             dirs_exist_ok=True,
         )
         log(f"run {d}")

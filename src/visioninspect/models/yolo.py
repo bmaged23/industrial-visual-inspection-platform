@@ -81,7 +81,9 @@ def is_yolo(model: str) -> bool:
     return model in YOLO_MODELS
 
 
-def train_yolo(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=False) -> dict:
+def train_yolo(
+    cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=False, resume=False
+) -> dict:
     from ultralytics import YOLO
 
     out = Path(out_dir).resolve()
@@ -92,24 +94,38 @@ def train_yolo(cfg: dict, manifest: pd.DataFrame, data_root, out_dir, smoke=Fals
     train_manifest = subsample_train(manifest, cfg.get("max_train_frames"), cfg.get("seed", 42))
     data_yaml = export_yolo(train_manifest, store, scratch)
     imgsz = 64 if smoke else cfg.get("imgsz", 640)
-    model = YOLO(cfg.get("weights", "yolov8n.pt"))
+    last = out / "train" / "weights" / "last.pt"
     t0 = time.time()
-    model.train(
-        data=str(data_yaml),
-        imgsz=imgsz,
-        epochs=1 if smoke else cfg.get("epochs", 50),
-        patience=cfg.get("patience", 10),
-        batch=4 if smoke else cfg.get("batch_size", 16),
-        seed=cfg.get("seed", 42),
-        deterministic=True,
-        project=str(out),
-        name="train",
-        exist_ok=True,
-        workers=0 if smoke else 4,
-        plots=not smoke,
-        verbose=False,
-        single_cls=True,
-    )
+    if resume and last.exists():
+        # Continue an interrupted run with its saved optimizer and LR schedule (same recipe).
+        # The dataset folder is rebuilt identically above (same seeded subsample).
+        import torch
+
+        ck = torch.load(last, map_location="cpu", weights_only=False)
+        ck_args = ck.get("train_args") or {}
+        if ck_args.get("data") != str(data_yaml):
+            ck_args["data"] = str(data_yaml)
+            ck["train_args"] = ck_args
+            torch.save(ck, last)
+        YOLO(str(last)).train(resume=True, workers=0 if smoke else 4)
+    else:
+        model = YOLO(cfg.get("weights", "yolov8n.pt"))
+        model.train(
+            data=str(data_yaml),
+            imgsz=imgsz,
+            epochs=1 if smoke else cfg.get("epochs", 50),
+            patience=cfg.get("patience", 10),
+            batch=4 if smoke else cfg.get("batch_size", 16),
+            seed=cfg.get("seed", 42),
+            deterministic=True,
+            project=str(out),
+            name="train",
+            exist_ok=True,
+            workers=0 if smoke else 4,
+            plots=not smoke,
+            verbose=False,
+            single_cls=True,
+        )
     wall = time.time() - t0
     summary = score_yolo(cfg, manifest, store, out, scratch, imgsz)
     summary.update(wall_time_s=wall, train_frames=int((train_manifest["split"] == "train").sum()))

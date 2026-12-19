@@ -84,7 +84,7 @@ def main(argv=None) -> int:
     elif model.startswith("yolo"):
         from visioninspect.models.yolo import train_yolo
 
-        summary = train_yolo(cfg, manifest, data, out, smoke=a.smoke)
+        summary = train_yolo(cfg, manifest, data, out, smoke=a.smoke, resume=a.resume)
     elif model == "efficient_ad":
         from visioninspect.models.anomalib_adapter import train_anomalib
 
