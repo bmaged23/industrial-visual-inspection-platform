@@ -51,6 +51,7 @@ STAGES = {
     "vi-deploy": ("deploy", "VI Deploy", False, True),
     "vi-miss": ("miss", "VI Miss Analysis", False, True),
     "vi-dry-yolo26": ("dry_yolo26", "VI Dry YOLO26", False, True),
+    "vi-anom-diag": ("anom_diag", "VI Anom Diag", False, True),
     **{f"vi-cpu-yolo26{k}": ("cpu_yolo26", f"VI CPU YOLO26{k}", False, True) for k in "nsml"},
     "vi-gpu-yolo26n": ("gpu_yolo26", "VI GPU YOLO26n", True, True),
     "vi-gpu-yolo26s": ("gpu_yolo26", "VI GPU YOLO26s", True, True),
@@ -180,6 +181,11 @@ def main():
                 else []
             )
             + ([f"{a.user}/{k}" for k in POST] if stage == "final" else [])
+            + (
+                [f"{a.user}/vi-cpu-padim", f"{a.user}/vi-cpu-resnet18"]
+                if stage == "anom_diag"
+                else []
+            )
             + [f"{a.user}/{k}" for k in EXTRA_SOURCES.get(slug, [])],
             "competition_sources": [],
             "model_sources": [],

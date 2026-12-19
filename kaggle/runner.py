@@ -1164,6 +1164,30 @@ def stage_thr_sweep():
     print_files([out / "tracker_picks.csv", out / "tracker_sweep.csv"])
 
 
+def stage_anom_diag():
+    """CPU. Per-sequence validation AUROC and mean normal score for every model with saved
+    validation scores (diagnoses lighting/texture shift for the anomaly models)."""
+    import pandas as pd
+
+    environment()
+    attach_data()
+    for d in sorted(
+        glob.glob("/kaggle/input/**/vi/runs/*/seed*/val_scores.parquet", recursive=True)
+    ):
+        dest = REPO / "runs" / Path(d).parent.parent.name / Path(d).parent.name
+        dest.mkdir(parents=True, exist_ok=True)
+        if not (dest / "val_scores.parquet").exists():
+            shutil.copy(d, dest / "val_scores.parquet")
+            log(f"scores {d}")
+    per_sequence_report()
+    f = REPO / "reports/metrics/per_sequence.csv"
+    man = pd.read_parquet(REPO / "data/manifest.parquet")
+    groups = man.groupby("sequence_id")[["grey_level", "texture", "split"]].first()
+    df = pd.read_csv(f).merge(groups, left_on="sequence", right_index=True, how="left")
+    df.to_csv(f, index=False)
+    print_files([f])
+
+
 def stage_miss():
     """CPU. Missed-event analysis and recall options on validation from the sweep shards."""
     environment()
