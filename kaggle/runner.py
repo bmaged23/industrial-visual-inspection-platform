@@ -1249,6 +1249,39 @@ def stage_deploy():
     print_files([rep / "deploy_report.json"])
 
 
+def stage_deploy_test():
+    """CPU. The frozen deployed setting, run once over the clean test split with the ONNX files
+    from vi-deploy, plus demo MP4s of the test sequences with the most defect events."""
+    pip_install("onnxruntime>=1.18")
+    environment()
+    archive = attach_data()
+    onnx = {n: find_input(f"artifacts/deploy/{n}.onnx") for n in ("yolov8n", "unet")}
+    if not all(onnx.values()):
+        raise SystemExit(f"ONNX files missing ({onnx}): attach the vi-deploy kernel output")
+    rep = REPO / "reports/deploy"
+    py_env(
+        {"OMP_NUM_THREADS": "4", "MKL_NUM_THREADS": "4"},
+        "deploy_test",
+        "--yolo",
+        onnx["yolov8n"],
+        "--unet",
+        onnx["unet"],
+        "--data",
+        archive,
+        "--deploy",
+        "configs/deploy.yaml",
+        "--reports",
+        rep,
+        "--threads",
+        "4",
+        "--videos",
+        os.environ.get("VI_VIDEOS", "2"),
+    )
+    for f in sorted((rep / "video").glob("*")):
+        log(f"video {f.name}: {f.stat().st_size / 2**20:.1f} MB")
+    print_files([rep / "test_replay.json"])
+
+
 def main():
     stage = sys.argv[1]
     t0 = time.time()

@@ -171,6 +171,12 @@ class InspectionPipeline:
     def backend_name(self) -> str:
         return getattr(self.screen, "name", "unknown")
 
+    @property
+    def providers(self) -> list[str]:
+        """Execution providers ONNX Runtime really uses for the screening model."""
+        sess = getattr(self.screen, "sess", None)
+        return list(sess.get_providers()) if sess is not None else []
+
     def tracker(self, stream_id: str) -> EventTracker:
         if stream_id not in self.trackers:
             self.trackers[stream_id] = EventTracker(
@@ -266,15 +272,18 @@ def load_pipeline(
     unet_onnx: str | Path | None,
     cfg: DeployConfig | None = None,
     threads: int | None = None,
+    providers: list[str] | None = None,
 ) -> InspectionPipeline:
+    """``providers``: ONNX Runtime execution providers in order of preference, e.g.
+    ["CUDAExecutionProvider", "CPUExecutionProvider"] on a GPU machine. Default CPU."""
     from .inference import OnnxBackend
 
     cfg = cfg or DeployConfig()
-    screen = YoloOnnx(yolo_onnx, cfg.yolo_input_hw, threads=threads)
+    screen = YoloOnnx(yolo_onnx, cfg.yolo_input_hw, threads=threads, providers=providers)
     unet = None
     if unet_onnx and cfg.run_unet:
-        unet = OnnxBackend("unet", unet_onnx, cfg.unet_input_size)
+        unet = OnnxBackend("unet", unet_onnx, cfg.unet_input_size, providers)
         if threads:
-            unet.sess = ort_session(unet_onnx, threads)
+            unet.sess = ort_session(unet_onnx, threads, providers)
             unet.inp = unet.sess.get_inputs()[0].name
     return InspectionPipeline(screen, unet, cfg)

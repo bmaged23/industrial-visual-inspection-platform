@@ -557,3 +557,67 @@ def test_deploy_build_end_to_end(synth, unet_ckpt, tmp_path):
     assert r["parity_yolo"]["max_score_abs_diff"] < 1e-3
     assert r["parity_unet_map"]["max_map_abs_diff"] < 1e-3
     assert r["val_replay"]["frames"] == 60 and "yolov8n_onnx" in r["speed_cpu"]
+
+
+def _tiny_yolo_onnx(path, hw):
+    """Stand-in YOLOv8 ONNX head: one centred box whose confidence is the frame's mean
+    brightness. Same input/output layout as the exported detector, (1, 5, N)."""
+
+    class Head(torch.nn.Module):
+        def forward(self, x):
+            conf = x.mean(dim=(1, 2, 3)).reshape(1, 1, 1).expand(1, 1, 2)
+            h, w = x.shape[2], x.shape[3]
+            box = torch.tensor([[w / 2, w / 4], [h / 2, h / 4], [w / 4, 8.0], [h / 4, 8.0]])
+            return torch.cat([box[None], conf], 1)
+
+    torch.onnx.export(
+        Head(), torch.zeros(1, 3, *hw), str(path), opset_version=17, dynamo=False,
+        input_names=["images"], output_names=["output0"],
+    )  # fmt: skip
+    return path
+
+
+def test_deploy_test_replay_and_video(synth, unet_ckpt, tmp_path):
+    """Frozen-setting replay on the test split with event scoring and a demo MP4."""
+    pytest.importorskip("onnxruntime")
+    import importlib.util
+    import json
+    from pathlib import Path
+
+    from visioninspect.export import export_onnx
+
+    archive, df = synth
+    man = tmp_path / "m.parquet"
+    df.to_parquet(man)
+    hw = (64, 64)
+    yolo = _tiny_yolo_onnx(tmp_path / "y.onnx", hw)
+    unet = export_onnx("unet", TorchBackend("unet", unet_ckpt), tmp_path / "u.onnx")["path"]
+    cfg = tmp_path / "d.yaml"
+    cfg.write_text(
+        Path("configs/deploy.yaml")
+        .read_text()
+        .replace("[640, 512]", "[64, 64]")
+        .replace("[512, 640]", "[64, 64]")
+        .replace("yolo_threshold: 0.60", "yolo_threshold: 0.0")
+    )
+    spec = importlib.util.spec_from_file_location("deploy_test", "scripts/deploy_test.py")
+    dt = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dt)
+    rep = tmp_path / "rep"
+    dt.main(
+        [
+            "--yolo", str(yolo), "--unet", str(unet), "--data", str(archive),
+            "--manifest", str(man), "--deploy", str(cfg), "--reports", str(rep),
+            "--videos", "1", "--video-scale", "1",
+        ]
+    )  # fmt: skip
+    r = json.loads((rep / "test_replay.json").read_text())
+    n = int((df["split"] == "test").sum())
+    assert r["frames"] == n and r["frames_flagged"] == n  # threshold 0: every frame flagged
+    assert r["events_true"] >= 1  # the fixed stand-in box overlaps defects in time, not space
+    assert r["events_caught_time_overlap_only"] == r["events_true"]
+    assert r["events"][0]["defect_type"] != "?"
+    assert set(r["per_sequence"]) == set(df[df["split"] == "test"]["sequence_id"])
+    v = r["videos"][0]
+    cap = cv2.VideoCapture(str(rep / "video" / v["file"]))
+    assert int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) == v["frames"]

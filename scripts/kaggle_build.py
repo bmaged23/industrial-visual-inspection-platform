@@ -50,6 +50,7 @@ STAGES = {
     "vi-thr-sweep": ("thr_sweep", "VI Thr Sweep", False, True),
     "vi-deploy": ("deploy", "VI Deploy", False, True),
     "vi-miss": ("miss", "VI Miss Analysis", False, True),
+    "vi-deploy-test": ("deploy_test", "VI Deploy Test", False, True),
     "vi-dry-yolo26": ("dry_yolo26", "VI Dry YOLO26", False, True),
     "vi-anom-diag": ("anom_diag", "VI Anom Diag", False, True),
     **{f"vi-cpu-yolo26{k}": ("cpu_yolo26", f"VI CPU YOLO26{k}", False, True) for k in "nsml"},
@@ -166,6 +167,7 @@ def main():
             )
             + ([f"{a.user}/vi-eval"] if stage in ("post", "final") else [])
             + ([f"{a.user}/vi-gpu-eval"] if stage in ("dry_test", "gpu_test") else [])
+            + ([f"{a.user}/vi-deploy"] if stage == "deploy_test" else [])
             + ([f"{a.user}/vi-gpu-anom"] if stage in ("pc_calib", "pc_shards") else [])
             + ([f"{a.user}/vi-cpu-pc-calib"] if stage in ("pc_shards", "pc_merge") else [])
             + ([f"{a.user}/vi-cpu-pc-{k}" for k in range(5)] if stage == "pc_merge" else [])

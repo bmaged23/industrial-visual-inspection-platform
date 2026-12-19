@@ -89,7 +89,17 @@ def _load_pipeline():
 
         threads = int(os.environ["VI_THREADS"]) if os.environ.get("VI_THREADS") else None
         cfg = DeployConfig.from_yaml(cfg_path)
-        return load_pipeline(yolo, os.environ.get("VI_UNET_ONNX"), cfg, threads), None
+        prov = os.environ.get("VI_PROVIDERS")  # e.g. CUDAExecutionProvider,CPUExecutionProvider
+        providers = [p.strip() for p in prov.split(",") if p.strip()] if prov else None
+        if providers:
+            try:
+                import onnxruntime as ort
+
+                ort.preload_dlls()  # CUDA/cuDNN from pip nvidia-* wheels, if present
+            except Exception:
+                pass
+        pl = load_pipeline(yolo, os.environ.get("VI_UNET_ONNX"), cfg, threads, providers)
+        return pl, None
     except Exception as e:
         return None, f"pipeline: {type(e).__name__}: {e}"
 
@@ -156,6 +166,7 @@ def create_app(predictor=None, load_from_env: bool = True, pipeline=None) -> Fas
                 "service": __version__,
                 "model_version": pl.cfg.model_version,
                 "backend": pl.backend_name,
+                "providers": pl.providers,
                 "yolo_threshold": pl.cfg.yolo_threshold,
                 "tracker": pl.cfg.tracker.__dict__,
             }
