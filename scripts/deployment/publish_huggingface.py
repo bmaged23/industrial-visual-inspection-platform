@@ -60,6 +60,9 @@ def main(argv=None):
     ap.add_argument("--models", default="artifacts/deploy")
     ap.add_argument("--examples", default="space/examples")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument(
+        "--no-space", dest="space", action="store_false", help="upload the model repo only"
+    )
     a = ap.parse_args(argv)
     model_id, space_id = f"{a.user}/{MODEL_REPO}", f"{a.user}/{SPACE_REPO}"
     tmp = Path(tempfile.mkdtemp())
@@ -79,11 +82,23 @@ def main(argv=None):
     api.upload_folder(
         repo_id=model_id, folder_path=str(mdir), commit_message="Deployed YOLOv8n + U-Net"
     )
-    api.create_repo(space_id, repo_type="space", space_sdk="gradio", exist_ok=True)
+    print(f"model: https://huggingface.co/{model_id}")
+    if not a.space:
+        return
+    from huggingface_hub.errors import HfHubHTTPError
+
+    try:
+        api.create_repo(space_id, repo_type="space", space_sdk="gradio", exist_ok=True)
+    except HfHubHTTPError as e:
+        if e.response is not None and e.response.status_code == 402:
+            # Hugging Face hosts Gradio Spaces on free hardware only for PRO accounts.
+            print("::warning::Space not created: Gradio Spaces need a Hugging Face PRO account")
+            return
+        raise
     api.upload_folder(
         repo_id=space_id, repo_type="space", folder_path=str(sdir), commit_message="Demo"
     )
-    print(f"https://huggingface.co/{model_id}\nhttps://huggingface.co/spaces/{space_id}")
+    print(f"space: https://huggingface.co/spaces/{space_id}")
 
 
 if __name__ == "__main__":

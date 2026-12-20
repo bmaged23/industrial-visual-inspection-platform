@@ -11,6 +11,7 @@ textile footage.**
 ![PyTorch](https://img.shields.io/badge/training-PyTorch-EE4C2C)
 ![ONNX Runtime](https://img.shields.io/badge/serving-ONNX%20Runtime%20(CUDA)-005CED)
 [![Docker Hub](https://img.shields.io/badge/Docker%20Hub-bmaged23%2Fvisioninspect-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/bmaged23/visioninspect)
+[![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20model-bola23%2Fvisioninspect--fabric--defects-FFD21E)](https://huggingface.co/bola23/visioninspect-fabric-defects)
 [![GHCR](https://img.shields.io/badge/GHCR-visioninspect-2496ED?logo=github)](https://github.com/bmaged23/industrial-visual-inspection-platform/pkgs/container/visioninspect)
 ![License](https://img.shields.io/badge/code-MIT-green)
 ![Data](https://img.shields.io/badge/models%20%26%20data-CC%20BY%204.0-lightgrey)
@@ -121,6 +122,8 @@ off the critical path while every alarm still gets an outline. Package-level des
 | CPU | `bmaged23/visioninspect:cpu` | `ghcr.io/bmaged23/visioninspect:cpu` |
 | NVIDIA GPU (CUDA 12, driver 525+) | `bmaged23/visioninspect:gpu` | `ghcr.io/bmaged23/visioninspect:gpu` |
 
+The ONNX models and the model card are also on the Hugging Face Hub:
+[bola23/visioninspect-fabric-defects](https://huggingface.co/bola23/visioninspect-fabric-defects).
 Versioned tags (`X.Y.Z-cpu`, `X.Y.Z-gpu`) and commit tags (`sha-<commit>-*`) are listed in the
 [image overview](deploy/README.md).
 
@@ -171,7 +174,7 @@ flowchart LR
     M --> B["Build CPU + GPU images<br/>real models inside"]
     B --> ST["Smoke test on a real frame<br/>+ Trivy"]
     ST --> G["Push to Docker Hub + GHCR<br/>:cpu :gpu :X.Y.Z-* :sha-*"]
-    M --> HF["Tags: Hugging Face model + Space"]
+    M --> HF["Tags: Hugging Face model repo"]
 ```
 
 | Gate | Pass bar | Where |
@@ -221,7 +224,7 @@ runners have no GPU.
 | Serving | ONNX Runtime (CUDA or CPU), rate limiting, upload limits, timeouts, health/readiness probes |
 | Observability | Prometheus metrics (latency, flagged frames, alarms, drift PSI), Grafana dashboard, alert rules |
 | MLOps | MLflow registry with release gates and rollback, Airflow retraining DAG, run provenance |
-| Release | Tag `vX.Y.Z`: versioned images on Docker Hub and GHCR, models + model card + demo Space on Hugging Face |
+| Release | Tag `vX.Y.Z`: versioned images on Docker Hub and GHCR, models + model card on Hugging Face |
 
 ## Data and license
 
