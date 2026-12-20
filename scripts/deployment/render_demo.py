@@ -14,7 +14,7 @@ scaled to 640 px, 32 colours, recompressed with gifsicle --lossy: 5 minutes at 1
 
   python scripts/deployment/render_demo.py --yolo artifacts/deploy/yolov8n.onnx \
       --unet artifacts/deploy/unet.onnx --data TSfabrics.zip --manifest data/manifest.parquet \
-      --mp4 reports/deploy/video/demo_replay.mp4 --gif docs/assets/demo.gif
+      --mp4 reports/deploy/video/demo_replay.mp4 --gif docs/assets/demo_heldout_5min.gif
 """
 
 import argparse

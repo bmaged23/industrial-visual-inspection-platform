@@ -17,7 +17,7 @@ textile footage.**
 ![Data](https://img.shields.io/badge/models%20%26%20data-CC%20BY%204.0-lightgrey)
 
 <p align="center">
-  <img src="docs/assets/demo.gif" width="800" alt="Five minutes of held-out footage (a defect-dense validation recording, then the sealed test split) replayed through the deployed pipeline: YOLOv8n boxes, U-Net outlines, ground truth in magenta, red bar while an alarm is confirmed, timeline of defects and alarms">
+  <img src="docs/assets/demo_heldout_5min.gif" width="800" alt="Five minutes of held-out footage (a defect-dense validation recording, then the sealed test split) replayed through the deployed pipeline: YOLOv8n boxes, U-Net outlines, ground truth in magenta, red bar while an alarm is confirmed, timeline of defects and alarms">
   <br><sub><b>Five minutes of held-out footage, in camera order, nothing repeated, at 10 fps in real time.</b>
   It opens on the most defect-dense recording the models never trained on (validation
   T1_S174_I108_1: 24 defects in 20 s, 18 caught; validation was used to pick the threshold),

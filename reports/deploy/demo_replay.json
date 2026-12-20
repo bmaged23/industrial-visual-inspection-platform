@@ -19,7 +19,7 @@
     "mb": 21.5
   },
   "gif": {
-    "file": "demo.gif",
+    "file": "demo_heldout_5min.gif",
     "seconds": 300,
     "fps": 10.0,
     "width": 640,

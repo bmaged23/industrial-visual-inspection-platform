@@ -12,7 +12,7 @@ Both ONNX models and the frozen setting are baked in: no volumes, no downloads a
 PyTorch.
 
 <p align="center">
-  <img src="https://github.com/bmaged23/industrial-visual-inspection-platform/raw/main/docs/assets/demo.gif" width="800" alt="Five minutes of held-out footage replayed through this image pipeline: YOLOv8n boxes, U-Net outlines, ground truth in magenta, red bar while an alarm is confirmed">
+  <img src="https://github.com/bmaged23/industrial-visual-inspection-platform/raw/main/docs/assets/demo_heldout_5min.gif" width="800" alt="Five minutes of held-out footage replayed through this image pipeline: YOLOv8n boxes, U-Net outlines, ground truth in magenta, red bar while an alarm is confirmed">
 </p>
 
 *This image's pipeline on 5 minutes of held-out footage at 10 fps in real time: the most defect-dense validation recording (24 defects in 20 s), then the sealed test split.*
