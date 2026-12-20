@@ -44,10 +44,17 @@ repository root; the library code they call lives in `src/visioninspect/`.
 | `build_deployment.py` | Exports YOLOv8n + U-Net, checks parity and speed, replays the deployed pipeline on validation |
 | `evaluate_on_test.py` | Runs the frozen deployed setting once on the sealed test split and renders demo videos |
 | `benchmark_onnx.py` | Speed of the deployed ONNX models on the local GPU or CPU, no dataset needed |
+| `render_demo.py` | Replays the whole sealed test split through the deployed pipeline into the README demo (MP4 + looping GIF) |
 | `replay_video.py` | Replays a sequence, video file or camera through a model, writing an annotated MP4 |
 | `soak_test.py` | Sustained 30 fps load against the running API, logged per minute |
 | `release_checklist.py` | Checks that the evidence for a release exists (dry run) |
 | `publish_huggingface.py` | Uploads the models, model card and demo Space (run by `.github/workflows/cd.yml`) |
 | `make_standin_models.py` | Tiny ONNX models with the deployed layout, so CI can build and smoke-test the image |
+
+## docs: README figures
+
+| Script | What it does |
+|---|---|
+| `make_readme_figures.py` | Draws the README's animated SVG figures (architecture, CI/CD, results, latency) from the committed reports |
 
 Kaggle kernels call these same scripts through `kaggle/runner.py`.

@@ -17,8 +17,13 @@ textile footage.**
 ![Data](https://img.shields.io/badge/models%20%26%20data-CC%20BY%204.0-lightgrey)
 
 <p align="center">
-  <img src="docs/assets/demo.gif" width="800" alt="Live replay: raw frame | YOLOv8n box, U-Net outline, ground truth in magenta, red bar when an alarm is confirmed">
-  <br><sub>Replay of a sealed-test recording at 30 fps. Left: camera frame. Right: YOLOv8n box (yellow), U-Net outline, ground truth (magenta) and the red bar when the tracker confirms a defect event.</sub>
+  <img src="docs/assets/demo.gif" width="560" alt="Five minutes of the sealed test split replayed through the deployed pipeline: YOLOv8n boxes, U-Net outlines, ground truth in magenta, red bar while an alarm is confirmed, timeline of defects and alarms">
+  <br><sub><b>Five minutes of the sealed test split, in camera order, nothing repeated.</b>
+  Both defect recordings, then dark lighting; real-time speed at 2 fps. YOLOv8n box (yellow),
+  U-Net outline (severity colour), ground truth (magenta), red bar while the tracker confirms
+  an alarm; the timeline marks ground-truth defects and alarms. All 7.4 minutes at 30 fps, raw
+  camera view beside the overlay:
+  <a href="docs/assets/demo_test_split.mp4">demo_test_split.mp4</a> (18.5 MB).</sub>
 </p>
 
 </div>
@@ -45,10 +50,40 @@ tuned on test data.
 - **Honest reporting.** The limits (rare defect types, lighting coverage) are measured and
   written down, not hidden.
 
-## Results
+## Contents
 
-**Model comparison.** Frame-level, validation and sealed test. CIs come from resampling whole
-test sequences.
+[Architecture](#architecture) · [Evaluation](#evaluation) · [Docker](#docker) · [API](#api) ·
+[Performance](#performance) · [CI/CD](#cicd) · [Develop and reproduce](#develop-and-reproduce) ·
+[Repository structure](#repository-structure)
+
+## Architecture
+
+<p align="center"><img src="docs/assets/architecture.svg" width="100%" alt="Camera frames go to FastAPI POST /inspect; YOLOv8n screens every frame; frames with confidence of at least 0.60 go to U-Net for outlines and severity; YOLOv8n boxes feed the event tracker, which raises an alarm after 3 hits in 10 frames; outlines and alarms return in the JSON response; Prometheus scrapes /metrics"></p>
+
+U-Net runs only on the frames YOLOv8n flags (0.7% on validation, 2.0% on test). That keeps the
+pixel-level model off the critical path while every alarm still gets an outline. Fast critical
+defects (a box over 0.5% of the frame) alarm on the first frame. Package-level design:
+[docs/architecture.md](docs/architecture.md).
+
+## Evaluation
+
+**Protocol.**
+- **Split by recording condition.** All takes of one texture, speed and lighting setting stay
+  in one split (train 6 groups, validation 8, test 5; seed 42), so near-identical frames never
+  cross train and test.
+- **Validation chooses, test confirms.** Every threshold and the tracker setting were frozen on
+  validation. The sealed test split was then run once, and nothing was changed afterwards.
+- **One recipe for all six models.** Same data, split, frame budget and metrics for the
+  supervised models (ResNet-18, U-Net, YOLOv8n) and the anomaly detectors (PaDiM, PatchCore,
+  EfficientAD).
+- **Metrics at three levels.** Frame ranking (AUROC, AP), pixel localisation (AUPRO at 5% and
+  30% FPR), and what an operator sees: defect events caught and false alarms per hour, from a
+  frame-by-frame replay in camera order.
+- **Uncertainty and robustness.** 95% confidence intervals come from resampling whole test
+  sequences (bootstrap), and every model is re-scored under 5 image corruptions (dark, bright,
+  motion blur, Gaussian noise, low contrast).
+
+<p align="center"><img src="docs/assets/model_comparison.svg" width="100%" alt="Test frame AUROC with 95% CI: YOLOv8n 0.998, U-Net 0.990, ResNet-18 0.821, PaDiM 0.725, PatchCore 0.593, EfficientAD 0.439"></p>
 
 | Model | Family | Val AUROC | Val AP | Test AUROC [95% CI] | Test AP | Worst corruption (test AUROC) |
 |---|---|---|---|---|---|---|
@@ -65,23 +100,18 @@ Why YOLOv8n + U-Net:
 - U-Net adds pixel-accurate outlines (test AUPRO@5% 0.960) for severity.
 - ResNet-18 ranks best on validation, but it generalizes poorly across sequences: its test CI
   spans 0.41 to 1.00.
-- Full table: [`model_comparison.csv`](reports/metrics/model_comparison.csv).
+- Full table: [`model_comparison.csv`](reports/metrics/model_comparison.csv); per-model
+  reports, robustness CSVs and event metrics are in [`reports/metrics/`](reports/metrics).
 
-**Deployed system** (thresholds and tracker frozen on validation):
+**Deployed system, alarm level** (YOLOv8n ≥ 0.60, tracker 3 hits in 10 frames, frozen on
+validation):
 
-| Split | Defect events caught | False alarms | Notes |
-|---|---|---|---|
-| Validation | 18 of 26 | 3 (about 24 per hour) | setting chosen here |
-| Test | 12 of 20 | 5 (about 40 per hour) | run once, unchanged |
+<p align="center"><img src="docs/assets/alarm_events.svg" width="100%" alt="Validation: 18 of 26 events caught, 3 false alarms. Test: 12 of 20 caught, 5 false alarms. Test holes 12 of 13, test dropped stitches 0 of 7"></p>
 
-| Hardware (ONNX Runtime) | YOLOv8n per frame | U-Net per flagged frame |
-|---|---|---|
-| GTX 1660 Ti laptop GPU (CUDA) | 7.0 ms (p95 10.5 ms) | 25.3 ms |
-| Same laptop, CPU | 46.9 ms | 254 ms |
-| Kaggle 4-core CPU | 102 ms | 603 ms |
-
-Served end to end on the laptop GPU (`POST /inspect`, PNG upload over HTTP), the API held
-30 fps for 10 minutes: 18,001 requests, 0 errors, model time 15.6 ms on average.
+| Split | Defect events caught | False alarms | Flagged frames | Report |
+|---|---|---|---|---|
+| Validation | 18 of 26 (69%) | 3 (about 24 per hour) | 89 of 13,412 | [deploy_report.json](reports/deploy/deploy_report.json) |
+| Test | 12 of 20 (60%) | 5 (about 40 per hour) | 265 of 13,399 | [test_replay.json](reports/deploy/test_replay.json) |
 
 **Limits.**
 - Holes are caught reliably (10 of 10 on validation, 12 of 13 on test).
@@ -93,89 +123,134 @@ Served end to end on the laptop GPU (`POST /inspect`, PNG upload over HTTP), the
 - Dark lighting appears only in validation and test under this split.
 - See the [model card](docs/model_card.md).
 
-## Architecture
+**Regression gate.** Every pull request and every image push replays a fixed, labelled
+validation clip (977 frames, 24 events) through the released ONNX models and compares the
+result with [`configs/regression_baseline.json`](configs/regression_baseline.json)
+([`regression_gate.py`](scripts/evaluation/regression_gate.py)); the bars are in
+[CI/CD](#cicd). The test split is never used by CI.
 
-```mermaid
-flowchart LR
-    CAM["Camera<br/>800x640 @ 30 fps"] --> API["FastAPI<br/>POST /inspect"]
-    API --> YOLO["YOLOv8n (ONNX)<br/>every frame"]
-    YOLO -- "conf ≥ 0.60" --> UNET["U-Net (ONNX)<br/>flagged frames only"]
-    YOLO --> TRK["Event tracker<br/>3 hits in 10 frames"]
-    UNET --> SEV["Outlines + severity"]
-    TRK --> ALARM["Alarm"]
-    SEV --> RESP["JSON response"]
-    ALARM --> RESP
-    ALARM --> DB[("Event log")]
-    API --> PROM["Prometheus /metrics"] --> GRAF["Grafana"]
-```
+## Docker
 
-U-Net runs only on the roughly 0.7% of frames YOLOv8n flags. That keeps the pixel-level model
-off the critical path while every alarm still gets an outline. Package-level design:
-[docs/architecture.md](docs/architecture.md).
+Both ONNX models and the frozen setting are baked into one self-contained image: no volumes,
+no downloads at start, no PyTorch. The same tags are on Docker Hub and GHCR.
 
-## Quick start
-
-**Run the service.** Both models are inside the image, published to Docker Hub and GHCR:
-
-| Image | Docker Hub | GitHub Container Registry |
-|---|---|---|
-| CPU | `bmaged23/visioninspect:cpu` | `ghcr.io/bmaged23/visioninspect:cpu` |
-| NVIDIA GPU (CUDA 12, driver 525+) | `bmaged23/visioninspect:gpu` | `ghcr.io/bmaged23/visioninspect:gpu` |
-
-The ONNX models and the model card are also on the Hugging Face Hub:
-[bola23/visioninspect-fabric-defects](https://huggingface.co/bola23/visioninspect-fabric-defects).
-Versioned tags (`X.Y.Z-cpu`, `X.Y.Z-gpu`) and commit tags (`sha-<commit>-*`) are listed in the
-[image overview](deploy/README.md).
+| Image | Docker Hub | GitHub Container Registry | Size |
+|---|---|---|---|
+| CPU | [`bmaged23/visioninspect:cpu`](https://hub.docker.com/r/bmaged23/visioninspect) | `ghcr.io/bmaged23/visioninspect:cpu` | about 300 MB |
+| NVIDIA GPU (CUDA 12, driver 525+) | [`bmaged23/visioninspect:gpu`](https://hub.docker.com/r/bmaged23/visioninspect) | `ghcr.io/bmaged23/visioninspect:gpu` | about 2.2 GB |
 
 ```bash
 docker run --rm -p 8000:8000 bmaged23/visioninspect:cpu
-docker run --rm --gpus all -p 8000:8000 bmaged23/visioninspect:gpu   # NVIDIA GPU
+docker run --rm --gpus all -p 8000:8000 bmaged23/visioninspect:gpu   # NVIDIA Container Toolkit
 
-curl -F "file=@frame.png;type=image/png" -F stream_id=line-1 localhost:8000/inspect
+curl localhost:8000/ready      # {"ready":true,"mode":"pipeline"}
+curl localhost:8000/version    # model version + the execution providers actually in use
 ```
 
-**Develop:**
+| Tag | What it is |
+|---|---|
+| `cpu`, `gpu` | Latest build of `main` |
+| `X.Y.Z-cpu`, `X.Y.Z-gpu` | Release `vX.Y.Z` (immutable) |
+| `sha-<commit>-cpu`, `sha-<commit>-gpu` | Exact commit, for pinning and rollback |
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VI_PROVIDERS` | CPU, or CUDA then CPU in the `gpu` image | ONNX Runtime execution providers, in order |
+| `VI_THREADS` | all cores | ONNX Runtime intra-op threads |
+| `VI_RATE_PER_MIN` | `6000` | Per-client rate limit |
+| `VI_MAX_UPLOAD_MB`, `VI_TIMEOUT_S` | service defaults | Largest accepted frame, per-request timeout |
+| `VI_DEPLOY`, `VI_YOLO_ONNX`, `VI_UNET_ONNX` | baked-in paths | Override the setting or the models |
+
+Mount `/data` to keep the alarm log (SQLite) across restarts. The GPU image pins
+onnxruntime-gpu 1.22 (CUDA 12): newer builds ship CUDA 13 and silently fall back to CPU on
+older drivers, and a GPU image started without a GPU drops to CPU with a warning instead of
+crashing. Images carry OCI labels (source, revision, licenses, model version).
+
+**Build it yourself, or run the full stack** (API, operator dashboard, Prometheus, Grafana;
+profile `mlops` adds MLflow, Postgres and Airflow):
 
 ```bash
-make setup && make test            # uv; unit + integration tests on a synthetic dataset
-make smoke                         # trains all six models for a few steps on CPU
+gh release download models-v1.0.0 -p '*.onnx' -D artifacts/deploy
+docker build -f deploy/Dockerfile.deploy -t visioninspect:cpu .
+deploy/smoke_test.sh visioninspect:cpu example_defect_1.png      # the same check CI runs
+
+docker compose -f deploy/compose.yaml up -d --build
 ```
 
-**Reproduce**, step by step (each script documents its arguments, see
-[scripts/](scripts/README.md)):
+More in the [image overview](deploy/README.md), which is also the Docker Hub page. The ONNX
+models and the model card are on the Hugging Face Hub:
+[bola23/visioninspect-fabric-defects](https://huggingface.co/bola23/visioninspect-fabric-defects).
+
+## API
+
+FastAPI, with interactive OpenAPI docs at `/docs`. A stream is a camera line: send its frames in
+order with the same `stream_id`, and the tracker keeps state per stream.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /inspect` | One frame (`file`, `stream_id`, `frame_index`): YOLOv8n boxes, U-Net outlines, alarms |
+| `POST /streams/{id}/close` | End a stream; returns its events |
+| `GET /events` | Recent alarms (`limit`, `severity`, `sequence_id` filters) |
+| `GET /health`, `GET /ready` | Liveness; models loaded |
+| `GET /version` | Model version and active execution providers |
+| `GET /metrics` | Prometheus: request latency, flagged frames, confirmed events, drift PSI |
 
 ```bash
-python scripts/data/build_index.py                     # index the 9.2 GB zip remotely
-python scripts/data/make_split.py                      # group split + manifest
-python scripts/training/train.py --model yolov8n --data TSfabrics.zip
-python scripts/evaluation/evaluate_streams.py --model yolov8n --run runs/yolov8n/seed42 ...
-python scripts/evaluation/sweep_alarm_thresholds.py ...  # alarm setting on validation
-python scripts/deployment/build_deployment.py ...        # ONNX export, parity, val replay
-python scripts/deployment/evaluate_on_test.py ...        # one sealed-test run + demo video
+curl -F "file=@example_defect_1.png;type=image/png" -F stream_id=line-1 -F frame_index=0 \
+     localhost:8000/inspect
 ```
 
-Training and full-dataset evaluation ran on Kaggle. [kaggle/](kaggle/README.md) builds kernels
-that embed the exact commit they run.
+```json
+{"stream_id": "line-1", "frame_index": 0, "model_version": "yolov8n+unet-seed42",
+ "screen_score": 0.785, "flagged": true,
+ "boxes": [{"box": [264, 441, 286, 541], "confidence": 0.785, "severity": "medium_estimate"}],
+ "unet_score": 1.0,
+ "regions": [{"box": [309, 337, 326, 451], "area_px": 1299, "area_percent": 0.25,
+              "severity": "medium", "outline": [[320, 337], [314, 337], "..."]}],
+ "alerts": [{"type": "event_confirmed", "event_id": "1ef8592364e5", "...": "..."}],
+ "timing_ms": {"...": "..."}}
+```
+
+A real response for `example_defect_1.png` from the model release, trimmed. From Python, a
+camera loop is a few lines:
+
+```python
+import cv2, requests
+
+cap = cv2.VideoCapture("line1.mp4")  # or a camera index
+for i in range(int(cap.get(cv2.CAP_PROP_FRAME_COUNT))):
+    ok, frame = cap.read()
+    png = cv2.imencode(".png", cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY))[1].tobytes()
+    r = requests.post(
+        "http://localhost:8000/inspect",
+        files={"file": ("f.png", png, "image/png")},
+        data={"stream_id": "line-1", "frame_index": i},
+    ).json()
+    if any(a["type"] == "event_confirmed" for a in r["alerts"]):
+        print(f"frame {i}: defect alarm", r["regions"])
+```
+
+Uploads are size-limited, requests are rate-limited per client and time out, and every
+request is counted in `/metrics` by endpoint and status.
+
+## Performance
+
+<p align="center"><img src="docs/assets/latency.svg" width="100%" alt="p50 latency per frame. GTX 1660 Ti CUDA: YOLOv8n 7.0 ms, U-Net 25.3 ms. Same laptop CPU: YOLOv8n 46.6 ms, U-Net 257.7 ms. 30 fps budget is 33 ms"></p>
+
+| Hardware (ONNX Runtime) | YOLOv8n per frame | U-Net per flagged frame |
+|---|---|---|
+| GTX 1660 Ti laptop GPU (CUDA) | 7.0 ms (p95 10.5 ms) | 25.3 ms |
+| Same laptop, CPU | 46.9 ms | 254 ms |
+| Kaggle 4-core CPU | 102 ms | 603 ms |
+
+Served end to end on the laptop GPU (`POST /inspect`, PNG upload over HTTP), the API held
+30 fps for 10 minutes: 18,001 requests, 0 errors, model time 15.6 ms on average
+([reports/deploy/laptop_gpu](reports/deploy/laptop_gpu)). ONNX matches PyTorch: YOLO score
+difference below 1e-6 with identical boxes, U-Net map difference 3e-6.
 
 ## CI/CD
 
-```mermaid
-flowchart LR
-    PR["Pull request"] --> CI
-    MAIN["Push to main / tag vX.Y.Z"] --> CI
-    subgraph CI["ci.yml (every PR)"]
-        L["Ruff lint + format"] --> T["Tests (77)"]
-        T --> S["Smoke-train all 6 models"]
-        T --> D1["Research image: build, /health, Trivy"]
-        T --> MG["Model regression gate<br/>released ONNX on a fixed val clip"]
-        T --> D2["Deploy image with stand-in ONNX: build, POST /inspect, Trivy"]
-    end
-    CI --> M["Fetch ONNX models<br/>(GitHub Release models-v1.0.0)"]
-    M --> B["Build CPU + GPU images<br/>real models inside"]
-    B --> ST["Smoke test on a real frame<br/>+ Trivy"]
-    ST --> G["Push to Docker Hub + GHCR<br/>:cpu :gpu :X.Y.Z-* :sha-*"]
-    M --> HF["Tags: Hugging Face model repo"]
-```
+<p align="center"><img src="docs/assets/cicd.svg" width="100%" alt="CI on every pull request: Ruff, tests, smoke training of all six models, model regression gate, image tests with Trivy. CD on main and tags: fetch models from the release, build CPU and GPU images, smoke test and Trivy, publish to Docker Hub and GHCR, Hugging Face on tags"></p>
 
 | Gate | Pass bar | Where |
 |---|---|---|
@@ -187,10 +262,33 @@ flowchart LR
 | Security | no fixable CRITICAL CVE (Trivy) | every PR and every pushed image |
 
 Code and models are versioned separately: images are rebuilt from the code on every merge,
-and the weights come from a GitHub Release (`MODEL_RELEASE`, default `models-v1.0.0`). The
-regression clip holds validation frames only; the sealed test split is never used by CI. GPU
+and the weights come from a GitHub Release (`MODEL_RELEASE`, default `models-v1.0.0`). GPU
 latency is measured on real hardware (`scripts/deployment/benchmark_onnx.py`), since CI
 runners have no GPU.
+
+## Develop and reproduce
+
+```bash
+make setup && make test            # uv; unit + integration tests on a synthetic dataset
+make smoke                         # trains all six models for a few steps on CPU
+```
+
+Step by step (each script documents its arguments, see [scripts/](scripts/README.md)):
+
+```bash
+python scripts/data/build_index.py                     # index the 9.2 GB zip remotely
+python scripts/data/make_split.py                      # group split + manifest
+python scripts/training/train.py --model yolov8n --data TSfabrics.zip
+python scripts/evaluation/evaluate_streams.py --model yolov8n --run runs/yolov8n/seed42 ...
+python scripts/evaluation/sweep_alarm_thresholds.py ...  # alarm setting on validation
+python scripts/deployment/build_deployment.py ...        # ONNX export, parity, val replay
+python scripts/deployment/evaluate_on_test.py ...        # one sealed-test run
+python scripts/deployment/render_demo.py ...             # the demo above
+python scripts/docs/make_readme_figures.py               # the animated figures, from reports/
+```
+
+Training and full-dataset evaluation ran on Kaggle. [kaggle/](kaggle/README.md) builds kernels
+that embed the exact commit they run.
 
 ## Repository structure
 
@@ -205,7 +303,7 @@ runners have no GPU.
 │   ├── metrics/         AUROC/AP, AUPRO, overlap metrics
 │   ├── serving/         FastAPI service, worker, operator dashboard
 │   └── mlops/           model registry with release gates, drift monitor, provenance
-├── scripts/             CLI entry points: data/ training/ evaluation/ deployment/
+├── scripts/             CLI entry points: data/ training/ evaluation/ deployment/ docs/
 ├── configs/             data source, frozen split, model recipes, thresholds, deploy setting
 ├── deploy/              Docker images, Compose stack, Prometheus, Grafana
 ├── kaggle/              kernel builder and stage runner (GPU training, CPU evaluation)

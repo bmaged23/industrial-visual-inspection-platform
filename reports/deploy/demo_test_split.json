@@ -1,0 +1,19 @@
+{
+  "split": "test",
+  "frames": 13399,
+  "minutes": 7.44,
+  "events_true": 20,
+  "events_caught": 12,
+  "false_events": 5,
+  "mp4": {
+    "file": "demo_test_split.mp4",
+    "mb": 18.5
+  },
+  "gif": {
+    "file": "demo.gif",
+    "seconds": 300,
+    "fps": 2,
+    "mb": 26.6
+  },
+  "note": "Rendered by scripts/deployment/render_demo.py; files in docs/assets/"
+}

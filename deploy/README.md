@@ -50,7 +50,7 @@ CRITICAL CVE). See [`.github/workflows/cd.yml`](https://github.com/bmaged23/indu
 
 | | Value |
 |---|---|
-| Models | YOLOv8n (single "defect" class, 512x640) + U-Net with a ResNet-18 encoder, ONNX opset 17 |
+| Models | YOLOv8n (single "defect" class, 512x640) + U-Net with a ResNet-34 encoder, ONNX opset 17 |
 | Validation replay | 18 of 26 defect events caught, 3 false alarms |
 | Sealed test (run once) | 12 of 20 events, 5 false alarms (about 40 per hour) |
 | GTX 1660 Ti, CUDA | YOLOv8n 7.0 ms per frame (about 130 fps), U-Net 25.3 ms on flagged frames |

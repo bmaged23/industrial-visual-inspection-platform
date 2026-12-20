@@ -79,3 +79,56 @@ def overlay(
         )
         x += 70
     return np.hstack([raw, out])
+
+
+def inspection_frame(gray, info, gt_mask, alarm, seq, fi) -> np.ndarray:
+    """Deployed-pipeline frame for demo videos: status bar over raw | annotated.
+
+    ``info`` is one per-frame record of evaluation.deployment.replay_pipeline (score, boxes,
+    regions, y). Yellow: YOLOv8n boxes; severity colour: U-Net outlines; magenta: ground
+    truth. The bar turns red while a confirmed alarm is open.
+    """
+    raw = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+    out = raw.copy()
+    if gt_mask is not None and gt_mask.any():
+        cs, _ = cv2.findContours(
+            gt_mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+        )
+        cv2.drawContours(out, cs, -1, (255, 0, 255), 1)
+    for r in info["regions"]:
+        c = SEVERITY_BGR.get(r["severity"], SEVERITY_BGR["unknown"])
+        cv2.polylines(out, [np.array(r["outline"], np.int32)], True, c, 2)
+    for b in info["boxes"]:
+        x1, y1, x2, y2 = (int(v) for v in b["box"])
+        cv2.rectangle(out, (x1, y1), (x2, y2), (0, 255, 255), 2)
+        cv2.putText(
+            out,
+            f"{b['confidence']:.2f}",
+            (x1, max(y1 - 4, 12)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            (0, 255, 255),
+            1,
+            cv2.LINE_AA,
+        )
+    h, w = out.shape[:2]
+    bar = np.zeros((36, 2 * w, 3), np.uint8)
+    if alarm:
+        bar[:] = (0, 0, 200)
+    txt = f"{seq}  frame {fi}  YOLO {info['score']:.2f}"
+    txt += "   ALARM: defect event confirmed" if alarm else ""
+    txt += "   [ground truth: defect]" if info["y"] else ""
+    cv2.putText(bar, txt, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+    legend = "yellow: YOLOv8n box   colour: U-Net outline   magenta: ground truth"
+    frame = np.vstack([bar, np.hstack([raw, out])])
+    cv2.putText(
+        frame,
+        legend,
+        (w + 10, frame.shape[0] - 10),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.45,
+        (255, 255, 255),
+        1,
+        cv2.LINE_AA,
+    )
+    return frame

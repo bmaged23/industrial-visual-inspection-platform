@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="370" viewBox="0 0 760 370" role="img" aria-label="Six model families, one protocol: sealed test split">
+<title>Six model families, one protocol: sealed test split</title>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2328}
+.t{font-size:17px;font-weight:600} .s{font-size:12.5px;fill:#59636e}
+.l{font-size:13px} .v{font-size:12.5px;font-weight:600} .a{font-size:11.5px;fill:#59636e}
+.grow{transform-box:fill-box;transform-origin:left center;animation:grow 9s cubic-bezier(.2,.7,.2,1) infinite both}
+@keyframes grow{0%{transform:scaleX(0)}14%,100%{transform:scaleX(1)}}
+.fade{animation:fade 9s ease infinite both}
+@keyframes fade{0%,12%{opacity:0}20%,100%{opacity:1}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+
+</style>
+<rect x="0.5" y="0.5" width="759" height="369" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+<text x="24" y="34" class="t">Six model families, one protocol: sealed test split</text>
+<text x="24" y="54" class="s">★ deployed: YOLOv8n screens every frame, U-Net outlines the flagged ones</text>
+<line x1="150" x2="150" y1="76" y2="324" stroke="#e6e8eb"/>
+<text x="150" y="342" class="a" text-anchor="middle">0.00</text>
+<line x1="285.0" x2="285.0" y1="76" y2="324" stroke="#e6e8eb"/>
+<text x="285.0" y="342" class="a" text-anchor="middle">0.25</text>
+<line x1="420.0" x2="420.0" y1="76" y2="324" stroke="#e6e8eb"/>
+<text x="420.0" y="342" class="a" text-anchor="middle">0.50</text>
+<line x1="555.0" x2="555.0" y1="76" y2="324" stroke="#e6e8eb"/>
+<text x="555.0" y="342" class="a" text-anchor="middle">0.75</text>
+<line x1="690.0" x2="690.0" y1="76" y2="324" stroke="#e6e8eb"/>
+<text x="690.0" y="342" class="a" text-anchor="middle">1.00</text>
+<text x="420.0" y="360" class="a" text-anchor="middle">Test frame AUROC, whiskers: 95% CI from resampling whole sequences</text>
+<text x="138" y="103" class="l" text-anchor="end">YOLOv8n ★</text>
+<rect class="grow" x="150" y="89" width="539.1" height="20" rx="4" fill="#257de0" style="animation-delay:0.00s"/>
+<g class="fade" style="animation-delay:0.00s"><line x1="687.8" x2="689.5" y1="99" y2="99" stroke="#1f2328" stroke-width="1.5"/><line x1="687.8" x2="687.8" y1="94" y2="104" stroke="#1f2328"/><line x1="689.5" x2="689.5" y1="94" y2="104" stroke="#1f2328"/><text x="697.5" y="103" class="v">0.998</text></g>
+<text x="138" y="141" class="l" text-anchor="end">U-Net ★</text>
+<rect class="grow" x="150" y="127" width="534.8" height="20" rx="4" fill="#257de0" style="animation-delay:0.12s"/>
+<g class="fade" style="animation-delay:0.12s"><line x1="682.4" x2="687.8" y1="137" y2="137" stroke="#1f2328" stroke-width="1.5"/><line x1="682.4" x2="682.4" y1="132" y2="142" stroke="#1f2328"/><line x1="687.8" x2="687.8" y1="132" y2="142" stroke="#1f2328"/><text x="695.8" y="141" class="v">0.990</text></g>
+<text x="138" y="179" class="l" text-anchor="end">ResNet-18</text>
+<rect class="grow" x="150" y="165" width="443.4" height="20" rx="4" fill="#afb8c1" style="animation-delay:0.24s"/>
+<g class="fade" style="animation-delay:0.24s"><line x1="369.2" x2="690.0" y1="175" y2="175" stroke="#1f2328" stroke-width="1.5"/><line x1="369.2" x2="369.2" y1="170" y2="180" stroke="#1f2328"/><line x1="690.0" x2="690.0" y1="170" y2="180" stroke="#1f2328"/><text x="698.0" y="179" class="v">0.821</text></g>
+<text x="138" y="217" class="l" text-anchor="end">PaDiM</text>
+<rect class="grow" x="150" y="203" width="391.7" height="20" rx="4" fill="#afb8c1" style="animation-delay:0.36s"/>
+<g class="fade" style="animation-delay:0.36s"><line x1="302.3" x2="635.5" y1="213" y2="213" stroke="#1f2328" stroke-width="1.5"/><line x1="302.3" x2="302.3" y1="208" y2="218" stroke="#1f2328"/><line x1="635.5" x2="635.5" y1="208" y2="218" stroke="#1f2328"/><text x="643.5" y="217" class="v">0.725</text></g>
+<text x="138" y="255" class="l" text-anchor="end">PatchCore</text>
+<rect class="grow" x="150" y="241" width="320.4" height="20" rx="4" fill="#afb8c1" style="animation-delay:0.48s"/>
+<g class="fade" style="animation-delay:0.48s"><line x1="286.1" x2="608.5" y1="251" y2="251" stroke="#1f2328" stroke-width="1.5"/><line x1="286.1" x2="286.1" y1="246" y2="256" stroke="#1f2328"/><line x1="608.5" x2="608.5" y1="246" y2="256" stroke="#1f2328"/><text x="616.5" y="255" class="v">0.593</text></g>
+<text x="138" y="293" class="l" text-anchor="end">EfficientAD</text>
+<rect class="grow" x="150" y="279" width="237.3" height="20" rx="4" fill="#afb8c1" style="animation-delay:0.60s"/>
+<g class="fade" style="animation-delay:0.60s"><line x1="276.4" x2="558.8" y1="289" y2="289" stroke="#1f2328" stroke-width="1.5"/><line x1="276.4" x2="276.4" y1="284" y2="294" stroke="#1f2328"/><line x1="558.8" x2="558.8" y1="284" y2="294" stroke="#1f2328"/><text x="566.8" y="293" class="v">0.439</text></g>
+</svg>

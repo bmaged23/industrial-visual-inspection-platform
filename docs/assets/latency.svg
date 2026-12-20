@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="282" viewBox="0 0 760 282" role="img" aria-label="Latency per frame, ONNX Runtime (p50)">
+<title>Latency per frame, ONNX Runtime (p50)</title>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2328}
+.t{font-size:17px;font-weight:600} .s{font-size:12.5px;fill:#59636e}
+.l{font-size:13px} .v{font-size:12.5px;font-weight:600} .a{font-size:11.5px;fill:#59636e}
+.grow{transform-box:fill-box;transform-origin:left center;animation:grow 9s cubic-bezier(.2,.7,.2,1) infinite both}
+@keyframes grow{0%{transform:scaleX(0)}14%,100%{transform:scaleX(1)}}
+.fade{animation:fade 9s ease infinite both}
+@keyframes fade{0%,12%{opacity:0}20%,100%{opacity:1}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+
+</style>
+<rect x="0.5" y="0.5" width="759" height="281" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+<text x="24" y="34" class="t">Latency per frame, ONNX Runtime (p50)</text>
+<text x="24" y="54" class="s">Model plus pre/post-processing on 800 × 640 frames; reports/deploy/laptop_gpu</text>
+<rect x="170" y="66" width="12" height="12" rx="3" fill="#257de0"/><text x="188" y="76" class="a">YOLOv8n, every frame</text><rect x="330" y="66" width="12" height="12" rx="3" fill="#f47230"/><text x="348" y="76" class="a">U-Net, flagged frames only</text>
+<line x1="226.3" x2="226.3" y1="94" y2="242" stroke="#d1242f" stroke-dasharray="4 3"/><text x="232.3" y="256" class="a">33 ms = 30 fps budget</text>
+<text x="158" y="126" class="l" text-anchor="end">GTX 1660 Ti (CUDA)</text>
+<rect class="grow" x="170" y="102" width="11.9" height="18" rx="4" fill="#257de0" style="animation-delay:0.00s"/><text x="189.9" y="116" class="v fade" style="animation-delay:0.00s">7.0 ms</text>
+<rect class="grow" x="170" y="126" width="42.7" height="18" rx="4" fill="#f47230" style="animation-delay:0.12s"/><text x="220.7" y="140" class="v fade" style="animation-delay:0.12s">25.3 ms</text>
+<text x="158" y="192" class="l" text-anchor="end">Same laptop, CPU</text>
+<rect class="grow" x="170" y="168" width="78.6" height="18" rx="4" fill="#257de0" style="animation-delay:0.24s"/><text x="256.6" y="182" class="v fade" style="animation-delay:0.24s">46.6 ms</text>
+<rect class="grow" x="170" y="192" width="435.2" height="18" rx="4" fill="#f47230" style="animation-delay:0.36s"/><text x="613.2" y="206" class="v fade" style="animation-delay:0.36s">257.7 ms</text>
+</svg>
