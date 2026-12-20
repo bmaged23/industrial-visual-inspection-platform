@@ -5,7 +5,7 @@
 #
 # Put the two models in artifacts/deploy/ (vi-deploy kernel output), then:
 #   CPU: docker build -f deploy/Dockerfile.deploy -t visioninspect:deploy .
-#   GPU: docker build -f deploy/Dockerfile.deploy --build-arg ORT="onnxruntime-gpu[cuda,cudnn]" \
+#   GPU: docker build -f deploy/Dockerfile.deploy --build-arg ORT="onnxruntime-gpu[cuda,cudnn]==1.22.0" \
 #          --build-arg PROVIDERS=CUDAExecutionProvider,CPUExecutionProvider \
 #          -t visioninspect:deploy-gpu .
 #   docker run --rm -p 8000:8000 visioninspect:deploy            (GPU: add --gpus all)

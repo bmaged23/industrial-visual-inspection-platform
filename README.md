@@ -65,17 +65,24 @@ Why YOLOv8n + U-Net:
 | Split | Defect events caught | False alarms | Notes |
 |---|---|---|---|
 | Validation | 18 of 26 | 3 (about 24 per hour) | setting chosen here |
-| Test | TEST_EVENTS | TEST_FALSE | run once, unchanged |
+| Test | 12 of 20 | 5 (about 40 per hour) | run once, unchanged |
 
 | Hardware (ONNX Runtime) | YOLOv8n per frame | U-Net per flagged frame |
 |---|---|---|
-| GTX 1660 Ti laptop GPU (CUDA) | GPU_YOLO | GPU_UNET |
-| 4-core CPU | 102 ms | 603 ms |
+| GTX 1660 Ti laptop GPU (CUDA) | 7.0 ms (p95 10.5 ms) | 25.3 ms |
+| Same laptop, CPU | 46.9 ms | 254 ms |
+| Kaggle 4-core CPU | 102 ms | 603 ms |
+
+Served end to end on the laptop GPU (`POST /inspect`, PNG upload over HTTP), the API held
+30 fps for 10 minutes: 18,001 requests, 0 errors, model time 15.6 ms on average.
 
 **Limits.**
-- Every hole and most dropped stitches are caught.
-- Rare types are missed: color deviation, oil stain and distortion have only 10 to 28 frames
-  each in the whole dataset. That is a data limit; lowering the threshold doesn't recover them.
+- Holes are caught reliably (10 of 10 on validation, 12 of 13 on test).
+- Dropped stitches are the weak spot: 8 of 10 on validation but 0 of 7 on test, where the
+  best YOLO score per event sits at 0.42 to 0.52, just under the frozen 0.60 threshold.
+  Lowering it on test would be tuning on test, so the number stays as measured.
+- Rare types (color deviation, oil stain, distortion) are missed: the dataset has only 10 to
+  28 frames of each. That is a data limit, not a threshold choice.
 - Dark lighting appears only in validation and test under this split.
 - See the [model card](docs/model_card.md).
 

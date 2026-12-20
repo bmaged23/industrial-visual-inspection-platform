@@ -52,7 +52,7 @@ jobs:
             ort: onnxruntime==1.32.0
             providers: CPUExecutionProvider
           - variant: gpu
-            ort: onnxruntime-gpu[cuda,cudnn]==1.32.0
+            ort: onnxruntime-gpu[cuda,cudnn]==1.22.0  # CUDA 12: runs on drivers >= 525; 1.32 needs CUDA 13 drivers
             providers: CUDAExecutionProvider,CPUExecutionProvider
     steps:
       - uses: actions/checkout@v4

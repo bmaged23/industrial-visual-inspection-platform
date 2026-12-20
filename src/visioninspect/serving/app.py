@@ -115,7 +115,7 @@ def create_app(predictor=None, load_from_env: bool = True, pipeline=None) -> Fas
         buckets=(0.005, 0.01, 0.02, 0.033, 0.05, 0.1, 0.2, 0.5, 1, 2),
     )
     m_ready = Gauge("vi_ready", "1 when a model is loaded", registry=reg)
-    m_alerts = Counter("vi_defect_frames_total", "Frames labelled defect", registry=reg)
+    m_alerts = Counter("vi_defect_frames_total", "Frames labelled defect by /predict", registry=reg)
     m_info = Gauge("vi_model_info", "Model version", ["version"], registry=reg)
     m_psi = Gauge("vi_drift_psi", "Max PSI of the last full drift window", registry=reg)
     drift = None

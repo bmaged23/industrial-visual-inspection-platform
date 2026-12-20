@@ -74,26 +74,33 @@ The deployed pipeline (alarm level), replayed frame by frame in order:
 | Split | Defect events caught | False alarms | Flagged frames |
 |---|---|---|---|
 | Validation (setting chosen here) | 18 of 26 (69%) | 3 (about 24 per hour) | 89 of 13,412 |
-| Test (setting frozen, run once) | TEST_EVENTS | TEST_FALSE | TEST_FLAGGED |
+| Test (setting frozen, run once) | 12 of 20 (60%) | 5 (about 40 per hour) | 265 of 13,399 |
 
 Speed (ONNX Runtime, per frame, YOLO on every frame, U-Net on flagged frames only):
 
 | Hardware | YOLOv8n p50 | U-Net p50 |
 |---|---|---|
 | Kaggle 4-core CPU | 102 ms (about 9.5 fps) | 603 ms |
-| GTX 1660 Ti laptop GPU (CUDA) | GPU_YOLO | GPU_UNET |
+| Laptop CPU (same machine) | 46.9 ms | 254 ms |
+| GTX 1660 Ti laptop GPU (CUDA 12, onnxruntime-gpu 1.22) | 7.0 ms (about 130 fps) | 25.3 ms |
+
+A 10-minute soak through the API on that GPU at 30 fps: 18,001 requests, 0 errors, model
+time 15.6 ms on average, request p95 41 to 54 ms including HTTP and PNG decode.
 
 ## Limits (please read)
 
+- **Dropped stitches on test.** Test caught 12 of 13 holes but 0 of 7 dropped-stitch events
+  (all in one sequence, T1_S478_I118_2). Their best YOLO scores were 0.42 to 0.52, below the
+  0.60 threshold frozen on validation. The threshold was not changed after seeing test.
 - **Rare defect types are missed.** On validation, every hole (10 of 10) and most dropped
   stitches (8 of 10) are caught, but none of the color deviation (0 of 4), oil stain (0 of 1)
   or distortion (0 of 1) events. The whole dataset has only 10 to 28 frames of each of these
   types; this is a data limit, not a threshold choice (a lower threshold still catches at most
   20 of 26 on validation, with many more false alarms).
 - **The split under-represents some lighting.** Dark recordings (grey level 35 to 52) are only
-  in validation and test, never in training. A rebalanced split is being evaluated separately.
+  in validation and test, never in training.
 - **The test split is small** (6 sequences, mostly holes and dropped stitches), so test scores
-  are optimistic compared with validation; validation is the conservative estimate.
+  swing with one or two sequences (frame-level AUROC is high, event recall is 60%).
 - **Single camera, single dataset.** Expect to re-tune thresholds and retrain on a new line,
   camera or fabric.
 - The single "defect" class does not name the defect type.
