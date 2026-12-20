@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="356" viewBox="0 0 760 356" role="img" aria-label="Robustness: test AUROC under image corruptions">
+<title>Robustness: test AUROC under image corruptions</title>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2328}
+.t{font-size:17px;font-weight:600} .s{font-size:12.5px;fill:#59636e}
+.l{font-size:13px} .v{font-size:12.5px;font-weight:600} .a{font-size:11.5px;fill:#59636e}
+.grow{transform-box:fill-box;transform-origin:left center;animation:grow 9s cubic-bezier(.2,.7,.2,1) infinite both}
+@keyframes grow{0%{transform:scaleX(0)}14%,100%{transform:scaleX(1)}}
+.fade{animation:fade 9s ease infinite both}
+@keyframes fade{0%,12%{opacity:0}20%,100%{opacity:1}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+
+</style>
+<rect x="0.5" y="0.5" width="759" height="355" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+<text x="24" y="34" class="t">Robustness: test AUROC under image corruptions</text>
+<text x="24" y="54" class="s">YOLOv8n stays above 0.95 everywhere; motion blur is the hardest case for every model</text>
+<text x="189.0" y="86" class="a" text-anchor="middle">Clean</text>
+<text x="287.0" y="86" class="a" text-anchor="middle">Dark</text>
+<text x="385.0" y="86" class="a" text-anchor="middle">Bright</text>
+<text x="483.0" y="86" class="a" text-anchor="middle">Motion blur</text>
+<text x="581.0" y="86" class="a" text-anchor="middle">Noise</text>
+<text x="679.0" y="86" class="a" text-anchor="middle">Low contrast</text>
+<text x="128" y="118" class="l" text-anchor="end">YOLOv8n</text>
+<g class="fade" style="animation-delay:0.00s"><rect x="141" y="97" width="96" height="32" rx="4" fill="#0e3d7e"/><text x="189.0" y="118" class="v" text-anchor="middle" style="fill:#ffffff">0.998</text></g>
+<g class="fade" style="animation-delay:0.08s"><rect x="239" y="97" width="96" height="32" rx="4" fill="#0e3d7e"/><text x="287.0" y="118" class="v" text-anchor="middle" style="fill:#ffffff">0.999</text></g>
+<g class="fade" style="animation-delay:0.16s"><rect x="337" y="97" width="96" height="32" rx="4" fill="#0e3d7e"/><text x="385.0" y="118" class="v" text-anchor="middle" style="fill:#ffffff">0.998</text></g>
+<g class="fade" style="animation-delay:0.24s"><rect x="435" y="97" width="96" height="32" rx="4" fill="#0e3d7e"/><text x="483.0" y="118" class="v" text-anchor="middle" style="fill:#ffffff">0.956</text></g>
+<g class="fade" style="animation-delay:0.32s"><rect x="533" y="97" width="96" height="32" rx="4" fill="#0e3d7e"/><text x="581.0" y="118" class="v" text-anchor="middle" style="fill:#ffffff">0.999</text></g>
+<g class="fade" style="animation-delay:0.40s"><rect x="631" y="97" width="96" height="32" rx="4" fill="#0e3d7e"/><text x="679.0" y="118" class="v" text-anchor="middle" style="fill:#ffffff">0.999</text></g>
+<text x="128" y="152" class="l" text-anchor="end">U-Net</text>
+<g class="fade" style="animation-delay:0.08s"><rect x="141" y="131" width="96" height="32" rx="4" fill="#0e3d7e"/><text x="189.0" y="152" class="v" text-anchor="middle" style="fill:#ffffff">0.990</text></g>
+<g class="fade" style="animation-delay:0.16s"><rect x="239" y="131" width="96" height="32" rx="4" fill="#0e3d7e"/><text x="287.0" y="152" class="v" text-anchor="middle" style="fill:#ffffff">0.918</text></g>
+<g class="fade" style="animation-delay:0.24s"><rect x="337" y="131" width="96" height="32" rx="4" fill="#0e3d7e"/><text x="385.0" y="152" class="v" text-anchor="middle" style="fill:#ffffff">0.993</text></g>
+<g class="fade" style="animation-delay:0.32s"><rect x="435" y="131" width="96" height="32" rx="4" fill="#2370cd"/><text x="483.0" y="152" class="v" text-anchor="middle" style="fill:#ffffff">0.740</text></g>
+<g class="fade" style="animation-delay:0.40s"><rect x="533" y="131" width="96" height="32" rx="4" fill="#0e3d7e"/><text x="581.0" y="152" class="v" text-anchor="middle" style="fill:#ffffff">0.976</text></g>
+<g class="fade" style="animation-delay:0.48s"><rect x="631" y="131" width="96" height="32" rx="4" fill="#0e3d7e"/><text x="679.0" y="152" class="v" text-anchor="middle" style="fill:#ffffff">0.988</text></g>
+<text x="128" y="186" class="l" text-anchor="end">ResNet-18</text>
+<g class="fade" style="animation-delay:0.16s"><rect x="141" y="165" width="96" height="32" rx="4" fill="#1757ac"/><text x="189.0" y="186" class="v" text-anchor="middle" style="fill:#ffffff">0.821</text></g>
+<g class="fade" style="animation-delay:0.24s"><rect x="239" y="165" width="96" height="32" rx="4" fill="#0e3d7e"/><text x="287.0" y="186" class="v" text-anchor="middle" style="fill:#ffffff">0.949</text></g>
+<g class="fade" style="animation-delay:0.32s"><rect x="337" y="165" width="96" height="32" rx="4" fill="#2370cd"/><text x="385.0" y="186" class="v" text-anchor="middle" style="fill:#ffffff">0.787</text></g>
+<g class="fade" style="animation-delay:0.40s"><rect x="435" y="165" width="96" height="32" rx="4" fill="#6aabf1"/><text x="483.0" y="186" class="v" text-anchor="middle" style="fill:#1f2328">0.545</text></g>
+<g class="fade" style="animation-delay:0.48s"><rect x="533" y="165" width="96" height="32" rx="4" fill="#1757ac"/><text x="581.0" y="186" class="v" text-anchor="middle" style="fill:#ffffff">0.804</text></g>
+<g class="fade" style="animation-delay:0.56s"><rect x="631" y="165" width="96" height="32" rx="4" fill="#2370cd"/><text x="679.0" y="186" class="v" text-anchor="middle" style="fill:#ffffff">0.785</text></g>
+<text x="128" y="220" class="l" text-anchor="end">PaDiM</text>
+<g class="fade" style="animation-delay:0.24s"><rect x="141" y="199" width="96" height="32" rx="4" fill="#2370cd"/><text x="189.0" y="220" class="v" text-anchor="middle" style="fill:#ffffff">0.725</text></g>
+<g class="fade" style="animation-delay:0.32s"><rect x="239" y="199" width="96" height="32" rx="4" fill="#2370cd"/><text x="287.0" y="220" class="v" text-anchor="middle" style="fill:#ffffff">0.704</text></g>
+<g class="fade" style="animation-delay:0.40s"><rect x="337" y="199" width="96" height="32" rx="4" fill="#2370cd"/><text x="385.0" y="220" class="v" text-anchor="middle" style="fill:#ffffff">0.775</text></g>
+<g class="fade" style="animation-delay:0.48s"><rect x="435" y="199" width="96" height="32" rx="4" fill="#338ced"/><text x="483.0" y="220" class="v" text-anchor="middle" style="fill:#ffffff">0.623</text></g>
+<g class="fade" style="animation-delay:0.56s"><rect x="533" y="199" width="96" height="32" rx="4" fill="#2370cd"/><text x="581.0" y="220" class="v" text-anchor="middle" style="fill:#ffffff">0.710</text></g>
+<g class="fade" style="animation-delay:0.64s"><rect x="631" y="199" width="96" height="32" rx="4" fill="#2370cd"/><text x="679.0" y="220" class="v" text-anchor="middle" style="fill:#ffffff">0.706</text></g>
+<text x="128" y="254" class="l" text-anchor="end">PatchCore</text>
+<g class="fade" style="animation-delay:0.32s"><rect x="141" y="233" width="96" height="32" rx="4" fill="#6aabf1"/><text x="189.0" y="254" class="v" text-anchor="middle" style="fill:#1f2328">0.593</text></g>
+<g class="fade" style="animation-delay:0.40s"><rect x="239" y="233" width="96" height="32" rx="4" fill="#6aabf1"/><text x="287.0" y="254" class="v" text-anchor="middle" style="fill:#1f2328">0.516</text></g>
+<g class="fade" style="animation-delay:0.48s"><rect x="337" y="233" width="96" height="32" rx="4" fill="#338ced"/><text x="385.0" y="254" class="v" text-anchor="middle" style="fill:#ffffff">0.669</text></g>
+<g class="fade" style="animation-delay:0.56s"><rect x="435" y="233" width="96" height="32" rx="4" fill="#9dc8f7"/><text x="483.0" y="254" class="v" text-anchor="middle" style="fill:#1f2328">0.423</text></g>
+<g class="fade" style="animation-delay:0.64s"><rect x="533" y="233" width="96" height="32" rx="4" fill="#6aabf1"/><text x="581.0" y="254" class="v" text-anchor="middle" style="fill:#1f2328">0.538</text></g>
+<g class="fade" style="animation-delay:0.72s"><rect x="631" y="233" width="96" height="32" rx="4" fill="#6aabf1"/><text x="679.0" y="254" class="v" text-anchor="middle" style="fill:#1f2328">0.536</text></g>
+<text x="128" y="288" class="l" text-anchor="end">EfficientAD</text>
+<g class="fade" style="animation-delay:0.40s"><rect x="141" y="267" width="96" height="32" rx="4" fill="#9dc8f7"/><text x="189.0" y="288" class="v" text-anchor="middle" style="fill:#1f2328">0.439</text></g>
+<g class="fade" style="animation-delay:0.48s"><rect x="239" y="267" width="96" height="32" rx="4" fill="#cce3fd"/><text x="287.0" y="288" class="v" text-anchor="middle" style="fill:#1f2328">0.359</text></g>
+<g class="fade" style="animation-delay:0.56s"><rect x="337" y="267" width="96" height="32" rx="4" fill="#9dc8f7"/><text x="385.0" y="288" class="v" text-anchor="middle" style="fill:#1f2328">0.432</text></g>
+<g class="fade" style="animation-delay:0.64s"><rect x="435" y="267" width="96" height="32" rx="4" fill="#cce3fd"/><text x="483.0" y="288" class="v" text-anchor="middle" style="fill:#1f2328">0.350</text></g>
+<g class="fade" style="animation-delay:0.72s"><rect x="533" y="267" width="96" height="32" rx="4" fill="#9dc8f7"/><text x="581.0" y="288" class="v" text-anchor="middle" style="fill:#1f2328">0.441</text></g>
+<g class="fade" style="animation-delay:0.80s"><rect x="631" y="267" width="96" height="32" rx="4" fill="#9dc8f7"/><text x="679.0" y="288" class="v" text-anchor="middle" style="fill:#1f2328">0.444</text></g>
+<rect x="140" y="316" width="32" height="10" rx="2" fill="#cce3fd"/>
+<rect x="174" y="316" width="32" height="10" rx="2" fill="#9dc8f7"/>
+<rect x="208" y="316" width="32" height="10" rx="2" fill="#6aabf1"/>
+<rect x="242" y="316" width="32" height="10" rx="2" fill="#338ced"/>
+<rect x="276" y="316" width="32" height="10" rx="2" fill="#2370cd"/>
+<rect x="310" y="316" width="32" height="10" rx="2" fill="#1757ac"/>
+<rect x="344" y="316" width="32" height="10" rx="2" fill="#0e3d7e"/>
+<text x="140" y="342" class="a">0.30</text>
+<text x="378" y="342" class="a" text-anchor="end">1.00</text>
+<text x="394" y="326" class="a">test frame AUROC; every corruption at moderate strength</text>
+</svg>

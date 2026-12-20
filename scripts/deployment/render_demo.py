@@ -8,7 +8,8 @@ ground-truth defects and the alarms, so a viewer can see where they are in the r
 
 Writes an H.264 MP4 at the camera's 30 fps and a looping GIF of the first --gif-seconds at
 --gif-fps (frames are subsampled, playback stays real time). Moving fabric texture defeats GIF
-compression (5 fps at 480 px would be 173 MB for the 7.4-minute split), hence the defaults.
+compression (5 fps at 480 px would be 173 MB for the 7.4-minute split), so the GIF is 360 px
+wide, 32 colours and recompressed with gifsicle --lossy to stay well under GitHub's 100 MB.
 
   python scripts/deployment/render_demo.py --yolo artifacts/deploy/yolov8n.onnx \
       --unet artifacts/deploy/unet.onnx --data TSfabrics.zip --manifest data/manifest.parquet \
@@ -107,12 +108,11 @@ def main(argv=None):
     ap.add_argument("--mp4", required=True)
     ap.add_argument("--gif")
     ap.add_argument("--scale", type=float, default=0.5, help="MP4 scale of the 1600 px frame")
-    ap.add_argument("--gif-fps", type=float, default=2)
-    ap.add_argument("--gif-width", type=int, default=400)
-    ap.add_argument("--gif-colors", type=int, default=16)
-    ap.add_argument(
-        "--gif-seconds", type=float, default=300, help="GIF length; fabric texture costs ~5 MB/min"
-    )
+    ap.add_argument("--gif-fps", type=float, default=10)
+    ap.add_argument("--gif-width", type=int, default=360)
+    ap.add_argument("--gif-colors", type=int, default=32)
+    ap.add_argument("--gif-lossy", type=int, default=80, help="gifsicle --lossy level, 0: off")
+    ap.add_argument("--gif-seconds", type=float, default=300, help="GIF length in seconds")
     ap.add_argument("--threads", type=int)
     ap.add_argument("--limit", type=int, help="first N frames only (smoke test)")
     a = ap.parse_args(argv)
@@ -137,23 +137,27 @@ def main(argv=None):
     mp4 = Path(a.mp4)
     mp4.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp()) / "raw.mp4"
-    gif_src = tmp.with_name("compact.mp4")
-    vw = gw = None
+    gif_dir = tmp.with_name("gif")
+    gif_dir.mkdir()
+    gif_step = max(round(FPS / a.gif_fps), 1)
+    gif_frames = int(a.gif_seconds * FPS)
+    vw = None
     for k, ((seq, fi), (_, r)) in enumerate(zip(order, df.iterrows(), strict=True)):
         img, defect, _ = store.sample(r)
         info, on = replay.per_frame[seq, fi], (seq, fi) in alarm
         full = inspection_frame(img, info, defect, on, seq, fi)
         clock = f"{mmss(k)} / {mmss(len(order))}"
-        if a.gif:
+        if a.gif and k < gif_frames and k % gif_step == 0:  # lossless source for the GIF
             small = compact_frame(full, info, on, seq, fi)
             small = np.vstack(
                 [small, timeline(small.shape[1], len(order), k, gt_marks, alarm_marks, clock)]
             )
-            if gw is None:
-                gw = cv2.VideoWriter(
-                    str(gif_src), cv2.VideoWriter_fourcc(*"mp4v"), FPS, small.shape[1::-1]
-                )
-            gw.write(small)
+            small = cv2.resize(
+                small,
+                (a.gif_width, round(small.shape[0] * a.gif_width / small.shape[1])),
+                interpolation=cv2.INTER_AREA,
+            )
+            cv2.imwrite(str(gif_dir / f"{k // gif_step:06d}.png"), small)
         fr = np.vstack([full, timeline(full.shape[1], len(order), k, gt_marks, alarm_marks, clock)])
         if a.scale != 1:
             fr = cv2.resize(fr, None, fx=a.scale, fy=a.scale, interpolation=cv2.INTER_AREA)
@@ -163,8 +167,6 @@ def main(argv=None):
         if (k + 1) % 1000 == 0:
             say(f"rendered {k + 1}/{len(order)}")
     vw.release()
-    if gw is not None:
-        gw.release()
     ff = shutil.which("ffmpeg")
     if not ff:
         raise SystemExit("ffmpeg is needed for the H.264 MP4 and the GIF")
@@ -185,22 +187,26 @@ def main(argv=None):
     }
     if a.gif:
         gif = Path(a.gif)
-        vf = f"fps={a.gif_fps},scale={a.gif_width}:-1:flags=lanczos"
+        src = ["-framerate", str(FPS / gif_step), "-i", str(gif_dir / "%06d.png")]
         pal = tmp.with_name("palette.png")
         subprocess.run(
-            [*run, "-t", str(a.gif_seconds), "-i", gif_src, "-vf"]
-            + [f"{vf},palettegen=max_colors={a.gif_colors}:stats_mode=diff", pal],
+            [*run, *src, "-vf", f"palettegen=max_colors={a.gif_colors}:stats_mode=diff", pal],
             check=True,
         )
         subprocess.run(
-            [*run, "-t", str(a.gif_seconds), "-i", gif_src, "-i", pal, "-lavfi"]
-            + [f"{vf}[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle", "-loop", "0", gif],
+            [*run, *src, "-i", pal, "-lavfi"]
+            + ["paletteuse=dither=none:diff_mode=rectangle", "-loop", "0", gif],
             check=True,
         )
+        if a.gif_lossy and shutil.which("gifsicle"):  # LZW-lossy recompression, ~3x smaller
+            subprocess.run(
+                ["gifsicle", "-O3", f"--lossy={a.gif_lossy}", "--batch", str(gif)], check=True
+            )
         out["gif"] = {
             "file": gif.name,
             "seconds": a.gif_seconds,
-            "fps": a.gif_fps,
+            "fps": FPS / gif_step,
+            "width": a.gif_width,
             "mb": round(gif.stat().st_size / 2**20, 1),
         }
     shutil.rmtree(tmp.parent)

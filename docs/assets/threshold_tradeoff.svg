@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="330" viewBox="0 0 760 330" role="img" aria-label="Choosing the alarm threshold on validation">
+<title>Choosing the alarm threshold on validation</title>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2328}
+.t{font-size:17px;font-weight:600} .s{font-size:12.5px;fill:#59636e}
+.l{font-size:13px} .v{font-size:12.5px;font-weight:600} .a{font-size:11.5px;fill:#59636e}
+.grow{transform-box:fill-box;transform-origin:left center;animation:grow 9s cubic-bezier(.2,.7,.2,1) infinite both}
+@keyframes grow{0%{transform:scaleX(0)}14%,100%{transform:scaleX(1)}}
+.fade{animation:fade 9s ease infinite both}
+@keyframes fade{0%,12%{opacity:0}20%,100%{opacity:1}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 9s ease-out infinite both}@keyframes draw{0%{stroke-dashoffset:1}25%,100%{stroke-dashoffset:0}}.pulse{transform-box:fill-box;transform-origin:center;animation:pulse 1.6s ease-out infinite}@keyframes pulse{0%{transform:scale(1);opacity:.9}100%{transform:scale(3);opacity:0}}
+</style>
+<rect x="0.5" y="0.5" width="759" height="329" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+<text x="24" y="34" class="t">Choosing the alarm threshold on validation</text>
+<text x="24" y="54" class="s">Each point is one YOLOv8n threshold (labels); lower thresholds buy little recall for many more false alarms</text>
+<line x1="80.0" x2="80.0" y1="80" y2="270" stroke="#e6e8eb"/>
+<text x="80.0" y="288" class="a" text-anchor="middle">0</text>
+<line x1="178.46153846153845" x2="178.46153846153845" y1="80" y2="270" stroke="#e6e8eb"/>
+<text x="178.46153846153845" y="288" class="a" text-anchor="middle">100</text>
+<line x1="276.9230769230769" x2="276.9230769230769" y1="80" y2="270" stroke="#e6e8eb"/>
+<text x="276.9230769230769" y="288" class="a" text-anchor="middle">200</text>
+<line x1="375.38461538461536" x2="375.38461538461536" y1="80" y2="270" stroke="#e6e8eb"/>
+<text x="375.38461538461536" y="288" class="a" text-anchor="middle">300</text>
+<line x1="473.84615384615387" x2="473.84615384615387" y1="80" y2="270" stroke="#e6e8eb"/>
+<text x="473.84615384615387" y="288" class="a" text-anchor="middle">400</text>
+<line x1="572.3076923076924" x2="572.3076923076924" y1="80" y2="270" stroke="#e6e8eb"/>
+<text x="572.3076923076924" y="288" class="a" text-anchor="middle">500</text>
+<line x1="670.7692307692307" x2="670.7692307692307" y1="80" y2="270" stroke="#e6e8eb"/>
+<text x="670.7692307692307" y="288" class="a" text-anchor="middle">600</text>
+<line x1="80" x2="720" y1="270.0" y2="270.0" stroke="#e6e8eb"/>
+<text x="72" y="274.0" class="a" text-anchor="end">16</text>
+<line x1="80" x2="720" y1="232.0" y2="232.0" stroke="#e6e8eb"/>
+<text x="72" y="236.0" class="a" text-anchor="end">17</text>
+<line x1="80" x2="720" y1="194.0" y2="194.0" stroke="#e6e8eb"/>
+<text x="72" y="198.0" class="a" text-anchor="end">18</text>
+<line x1="80" x2="720" y1="156.0" y2="156.0" stroke="#e6e8eb"/>
+<text x="72" y="160.0" class="a" text-anchor="end">19</text>
+<line x1="80" x2="720" y1="118.0" y2="118.0" stroke="#e6e8eb"/>
+<text x="72" y="122.0" class="a" text-anchor="end">20</text>
+<line x1="80" x2="720" y1="80.0" y2="80.0" stroke="#e6e8eb"/>
+<text x="72" y="84.0" class="a" text-anchor="end">21</text>
+<text x="400.0" y="316" class="a" text-anchor="middle">False alarms per hour (validation)</text><text x="18" y="175.0" class="a" text-anchor="middle" transform="rotate(-90 18 175.0)">Events caught of 26</text>
+<path d="M103.8,194.0 L111.7,118.0 L135.5,118.0 L135.5,118.0 L143.4,118.0 L143.4,118.0 L191.0,118.0 L278.2,118.0 L444.7,118.0 L539.9,118.0 L690.5,118.0" fill="none" stroke="#257de0" stroke-width="2" pathLength="1" class="draw"/>
+<circle class="fade" cx="103.8" cy="194.0" r="6" fill="#d1242f" stroke="#ffffff" stroke-width="2"/>
+<circle cx="103.8" cy="194.0" r="6" fill="none" stroke="#d1242f" class="pulse"/><text x="115.8" y="216.0" class="v">deployed: threshold 0.60, 18 events, 24 false alarms/h</text>
+<circle class="fade" cx="111.7" cy="118.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="111.7" y="108.0" class="a" text-anchor="middle">0.55</text>
+<circle class="fade" cx="135.5" cy="118.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle class="fade" cx="135.5" cy="118.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle class="fade" cx="143.4" cy="118.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle class="fade" cx="143.4" cy="118.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle class="fade" cx="191.0" cy="118.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="191.0" y="108.0" class="a" text-anchor="middle">0.30</text>
+<circle class="fade" cx="278.2" cy="118.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle class="fade" cx="444.7" cy="118.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="444.7" y="108.0" class="a" text-anchor="middle">0.20</text>
+<circle class="fade" cx="539.9" cy="118.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle class="fade" cx="690.5" cy="118.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="690.5" y="108.0" class="a" text-anchor="middle">0.10</text>
+</svg>

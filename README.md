@@ -17,9 +17,9 @@ textile footage.**
 ![Data](https://img.shields.io/badge/models%20%26%20data-CC%20BY%204.0-lightgrey)
 
 <p align="center">
-  <img src="docs/assets/demo.gif" width="560" alt="Five minutes of the sealed test split replayed through the deployed pipeline: YOLOv8n boxes, U-Net outlines, ground truth in magenta, red bar while an alarm is confirmed, timeline of defects and alarms">
+  <img src="docs/assets/demo.gif" width="480" alt="Five minutes of the sealed test split replayed through the deployed pipeline: YOLOv8n boxes, U-Net outlines, ground truth in magenta, red bar while an alarm is confirmed, timeline of defects and alarms">
   <br><sub><b>Five minutes of the sealed test split, in camera order, nothing repeated.</b>
-  Both defect recordings, then dark lighting; real-time speed at 2 fps. YOLOv8n box (yellow),
+  Both defect recordings, then dark lighting; 10 fps at real-time speed. YOLOv8n box (yellow),
   U-Net outline (severity colour), ground truth (magenta), red bar while the tracker confirms
   an alarm; the timeline marks ground-truth defects and alarms. All 7.4 minutes at 30 fps, raw
   camera view beside the overlay:
@@ -33,6 +33,8 @@ leakage-free protocol. The best two were then shipped as a GPU service. **YOLOv8
 every frame, **U-Net** outlines the defect on flagged frames, and an **event tracker** turns
 detections into alarms. Everything is reproducible from versioned code, with no thresholds
 tuned on test data.
+
+<p align="center"><img src="docs/assets/at_a_glance.svg" width="100%" alt="At a glance: test frame AUROC 0.998; 12 of 20 defect events caught on the sealed test; 7 ms per frame on GPU; 0 errors in a 10-minute 30 fps soak; 300 MB CPU image with both models"></p>
 
 ## Highlights
 
@@ -52,7 +54,7 @@ tuned on test data.
 
 ## Contents
 
-[Architecture](#architecture) · [Evaluation](#evaluation) · [Docker](#docker) · [API](#api) ·
+[Architecture](#architecture) · [Evaluation](#evaluation) · [Design decisions](#design-decisions) · [Docker](#docker) · [API](#api) ·
 [Performance](#performance) · [CI/CD](#cicd) · [Develop and reproduce](#develop-and-reproduce) ·
 [Repository structure](#repository-structure)
 
@@ -66,6 +68,8 @@ defects (a box over 0.5% of the frame) alarm on the first frame. Package-level d
 [docs/architecture.md](docs/architecture.md).
 
 ## Evaluation
+
+<p align="center"><img src="docs/assets/protocol.svg" width="100%" alt="Evaluation protocol: 93,196 frames grouped by recording condition into train (6 groups, 66,385 frames), validation (8 groups, 13,412 frames) and sealed test (5 groups, 13,399 frames); train fits all six models, validation picks the model, thresholds and tracker, test is run once"></p>
 
 **Protocol.**
 - **Split by recording condition.** All takes of one texture, speed and lighting setting stay
@@ -103,8 +107,18 @@ Why YOLOv8n + U-Net:
 - Full table: [`model_comparison.csv`](reports/metrics/model_comparison.csv); per-model
   reports, robustness CSVs and event metrics are in [`reports/metrics/`](reports/metrics).
 
+<p align="center"><img src="docs/assets/robustness.svg" width="100%" alt="Heatmap of test AUROC under clean, dark, bright, motion blur, noise and low contrast conditions for six models; YOLOv8n stays at 0.956 or above"></p>
+
 **Deployed system, alarm level** (YOLOv8n ≥ 0.60, tracker 3 hits in 10 frames, frozen on
 validation):
+
+<p align="center"><img src="docs/assets/threshold_tradeoff.svg" width="100%" alt="Validation trade-off: YOLOv8n threshold 0.60 catches 18 of 26 events at 24 false alarms per hour; 0.55 catches 20 at 32 per hour; lower thresholds add false alarms without more events"></p>
+
+The tracker turns frame hits into alarms, so the threshold is chosen on events, not frames.
+Below 0.60, two more events cost a third more false alarms, and anything lower only adds false
+alarms. 0.60 was frozen before the test split was opened
+([recall_options.csv](reports/deploy/recall_options.csv),
+[recommended_alarm.yaml](reports/thresholds/recommended_alarm.yaml)).
 
 <p align="center"><img src="docs/assets/alarm_events.svg" width="100%" alt="Validation: 18 of 26 events caught, 3 false alarms. Test: 12 of 20 caught, 5 false alarms. Test holes 12 of 13, test dropped stitches 0 of 7"></p>
 
@@ -128,6 +142,17 @@ validation clip (977 frames, 24 events) through the released ONNX models and com
 result with [`configs/regression_baseline.json`](configs/regression_baseline.json)
 ([`regression_gate.py`](scripts/evaluation/regression_gate.py)); the bars are in
 [CI/CD](#cicd). The test split is never used by CI.
+
+## Design decisions
+
+| Decision | Why | Evidence |
+|---|---|---|
+| Two-stage pipeline: YOLOv8n screens, U-Net outlines | The detector is the most robust screen and is fast; the pixel model runs only on 1 to 2% of frames | [model comparison](#evaluation), [latency](#performance) |
+| Alarms from an event tracker, not single frames | One noisy frame should not stop a line; 3 hits in 10 frames cuts false alarms, critical defects still fire at once | [threshold trade-off](#evaluation) |
+| Split by recording condition | Frames of one recording are near-duplicates; a random split would leak and inflate every number | [split.md](reports/data_qa/split.md) |
+| Thresholds frozen on validation, test read once | Test numbers stay an honest estimate, including the weak ones (dropped stitches 0 of 7) | [test_replay.json](reports/deploy/test_replay.json) |
+| ONNX Runtime, no PyTorch in the image | 300 MB CPU image, same graph on CPU and CUDA, parity checked to 1e-6 | [deploy_report.json](reports/deploy/deploy_report.json) |
+| Models versioned apart from code | Images rebuild on every merge; weights change only through a release that passes the regression gate | [CI/CD](#cicd) |
 
 ## Docker
 

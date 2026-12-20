@@ -12,8 +12,9 @@
   "gif": {
     "file": "demo.gif",
     "seconds": 300,
-    "fps": 2,
-    "mb": 26.6
+    "fps": 10.0,
+    "width": 360,
+    "mb": 44.1
   },
   "note": "Rendered by scripts/deployment/render_demo.py; files in docs/assets/"
 }

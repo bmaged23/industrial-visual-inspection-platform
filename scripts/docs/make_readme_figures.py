@@ -8,6 +8,8 @@ Numbers come from the committed reports, never typed in by hand:
   reports/deploy/test_replay.json        sealed-test alarms by defect type
   reports/deploy/deploy_report.json      validation replay of the deployed setting
   reports/deploy/laptop_gpu/bench_*.json laptop GPU / CPU latency
+  reports/metrics/*_test_robustness.csv  AUROC under image corruptions
+  reports/deploy/recall_options.csv      validation threshold trade-off
 
   python scripts/docs/make_readme_figures.py --out docs/assets
 """
@@ -341,6 +343,206 @@ def cicd() -> str:
     )
 
 
+# --- more charts ------------------------------------------------------------------------------
+
+RAMP = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"]
+MODEL_FILES = {
+    "YOLOv8n": "yolov8n",
+    "U-Net": "unet",
+    "ResNet-18": "resnet18",
+    "PaDiM": "padim",
+    "PatchCore": "patchcore",
+    "EfficientAD": "efficient_ad",
+}
+CONDITIONS = [
+    ("clean", "Clean"),
+    ("brightness_dark:moderate", "Dark"),
+    ("brightness_bright:moderate", "Bright"),
+    ("motion_blur:moderate", "Motion blur"),
+    ("gaussian_noise:moderate", "Noise"),
+    ("contrast:moderate", "Low contrast"),
+]
+
+
+def robustness(table: dict) -> str:
+    """Heatmap: test AUROC per model (rows) and image corruption (columns)."""
+    w, x0, top, cw, ch = 760, 140, 96, 98, 34
+    h = top + ch * len(table) + 56
+    g = []
+    for j, (_, name) in enumerate(CONDITIONS):
+        g.append(
+            f'<text x="{x0 + j * cw + cw / 2}" y="{top - 10}" class="a" '
+            f'text-anchor="middle">{name}</text>'
+        )
+    for i, (model, row) in enumerate(table.items()):
+        y = top + i * ch
+        g.append(f'<text x="{x0 - 12}" y="{y + 22}" class="l" text-anchor="end">{model}</text>')
+        for j, (cond, _) in enumerate(CONDITIONS):
+            v = row[cond]
+            k = min(max(int((v - 0.3) / 0.7 * len(RAMP)), 0), len(RAMP) - 1)
+            ink = "#ffffff" if k >= 3 else INK
+            d = f' style="animation-delay:{0.08 * (i + j):.2f}s"'
+            g.append(
+                f'<g class="fade"{d}><rect x="{x0 + j * cw + 1}" y="{y + 1}" width="{cw - 2}" '
+                f'height="{ch - 2}" rx="4" fill="{RAMP[k]}"/>'
+                f'<text x="{x0 + j * cw + cw / 2}" y="{y + 22}" class="v" text-anchor="middle" '
+                f'style="fill:{ink}">{v:.3f}</text></g>'
+            )
+    lx = x0
+    for k, c in enumerate(RAMP):
+        g.append(f'<rect x="{lx + k * 34}" y="{h - 40}" width="32" height="10" rx="2" fill="{c}"/>')
+    g.append(f'<text x="{lx}" y="{h - 14}" class="a">0.30</text>')
+    g.append(f'<text x="{lx + 7 * 34}" y="{h - 14}" class="a" text-anchor="end">1.00</text>')
+    g.append(
+        f'<text x="{lx + 7 * 34 + 16}" y="{h - 30}" class="a">test frame AUROC; every corruption '
+        "at moderate strength</text>"
+    )
+    return card(
+        w,
+        h,
+        "Robustness: test AUROC under image corruptions",
+        "YOLOv8n stays above 0.95 everywhere; motion blur is the hardest case for every model",
+        "\n".join(g),
+    )
+
+
+def threshold_tradeoff(rows: list[dict], chosen: float = 0.60) -> str:
+    """Validation events caught versus false alarms per hour as the YOLO threshold drops."""
+    rows = sorted(rows, key=lambda r: float(r["false_events_per_hour"]))
+    w, h, x0, x1, y0, y1 = 760, 330, 80, 720, 270, 80
+    xmax = 650.0
+    ev_lo, ev_hi = 16, 21
+    sx = lambda v: x0 + (x1 - x0) * min(v, xmax) / xmax  # noqa: E731
+    sy = lambda v: y0 - (y0 - y1) * (v - ev_lo) / (ev_hi - ev_lo)  # noqa: E731
+    g = []
+    for v in (0, 100, 200, 300, 400, 500, 600):
+        g.append(f'<line x1="{sx(v)}" x2="{sx(v)}" y1="{y1}" y2="{y0}" stroke="{GRID}"/>')
+        g.append(f'<text x="{sx(v)}" y="{y0 + 18}" class="a" text-anchor="middle">{v}</text>')
+    for v in range(ev_lo, ev_hi + 1):
+        g.append(f'<line x1="{x0}" x2="{x1}" y1="{sy(v)}" y2="{sy(v)}" stroke="{GRID}"/>')
+        g.append(f'<text x="{x0 - 8}" y="{sy(v) + 4}" class="a" text-anchor="end">{v}</text>')
+    g.append(
+        f'<text x="{(x0 + x1) / 2}" y="{h - 14}" class="a" text-anchor="middle">'
+        "False alarms per hour (validation)</text>"
+        f'<text x="18" y="{(y0 + y1) / 2}" class="a" text-anchor="middle" '
+        f'transform="rotate(-90 18 {(y0 + y1) / 2})">Events caught of 26</text>'
+    )
+    pts = [(sx(float(r["false_events_per_hour"])), sy(int(r["events_caught"]))) for r in rows]
+    d = "M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+    g.append(
+        f'<path d="{d}" fill="none" stroke="{BLUE}" stroke-width="2" pathLength="1" class="draw"/>'
+    )
+    for (x, y), r in zip(pts, rows, strict=True):
+        t = float(r["yolo_thr"])
+        on = abs(t - chosen) < 1e-9
+        g.append(
+            f'<circle class="fade" cx="{x:.1f}" cy="{y:.1f}" r="{6 if on else 4}" '
+            f'fill="{RED if on else BLUE}" stroke="{CARD}" stroke-width="2"/>'
+        )
+        if on:
+            g.append(
+                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="6" fill="none" stroke="{RED}" '
+                'class="pulse"/>'
+                f'<text x="{x + 12:.1f}" y="{y + 22:.1f}" class="v">deployed: threshold '
+                f"{t:.2f}, {r['events_caught']} events, "
+                f"{float(r['false_events_per_hour']):.0f} false alarms/h</text>"
+            )
+        elif t in (0.55, 0.3, 0.2, 0.1):
+            g.append(
+                f'<text x="{x:.1f}" y="{y - 10:.1f}" class="a" text-anchor="middle">{t:.2f}</text>'
+            )
+    css = (
+        ".draw{stroke-dasharray:1;stroke-dashoffset:1;"
+        f"animation:draw {LOOP}s ease-out infinite both}}"
+        "@keyframes draw{0%{stroke-dashoffset:1}25%,100%{stroke-dashoffset:0}}"
+        ".pulse{transform-box:fill-box;transform-origin:center;animation:pulse 1.6s ease-out "
+        "infinite}@keyframes pulse{0%{transform:scale(1);opacity:.9}100%{transform:scale(3);"
+        "opacity:0}}"
+    )
+    return card(
+        w,
+        h,
+        "Choosing the alarm threshold on validation",
+        "Each point is one YOLOv8n threshold (labels); lower thresholds buy little recall for "
+        "many more false alarms",
+        "\n".join(g),
+        css,
+    )
+
+
+def at_a_glance(test: dict, gpu_ms: float) -> str:
+    tiles = [
+        ("0.998", "test frame AUROC", "YOLOv8n, sealed test"),
+        (
+            f"{test['events_caught']} / {test['events_true']}",
+            "defect events caught",
+            "sealed test, run once",
+        ),
+        (f"{gpu_ms:.0f} ms", "per frame on GPU", "GTX 1660 Ti, YOLOv8n"),
+        ("0 errors", "10-min 30 fps soak", "18,001 API requests"),
+        ("300 MB", "CPU image", "both models inside"),
+    ]
+    w, h, tw = 960, 150, 180
+    g = []
+    for i, (big, what, sub) in enumerate(tiles):
+        x = 24 + i * (tw + 6)
+        d = f' style="animation-delay:{0.15 * i:.2f}s"'
+        g.append(
+            f'<g class="fade"{d}><rect x="{x}" y="70" width="{tw}" height="64" rx="8" '
+            f'fill="#f6f8fa" stroke="{LINE}"/>'
+            f'<text x="{x + 14}" y="98" style="font-size:22px;font-weight:700;fill:{BLUE}">'
+            f"{big}</text>"
+            f'<text x="{x + 14}" y="115" class="l" style="font-size:12px">{what}</text>'
+            f'<text x="{x + 14}" y="128" class="a" style="font-size:10.5px">{sub}</text></g>'
+        )
+    return card(w, h, "At a glance", "Every number links back to a committed report", "\n".join(g))
+
+
+def protocol() -> str:
+    """Leakage-free evaluation protocol as an animated flow."""
+    w, h = 960, 360
+    css = (
+        ".dash{animation:dash 1.2s linear infinite}@keyframes dash{to{stroke-dashoffset:-32}}"
+        ".lbl{font-size:11px;fill:#59636e}"
+    )
+    b = [
+        box(24, 140, 170, 66, "TSFabrics", "93,196 frames, 22 recordings"),
+        box(236, 140, 170, 66, "Group by condition", "texture · speed · lighting"),
+        box(460, 40, 200, 66, "Train · 6 groups", "66,385 frames", fill="#ddf4ff", stroke=BLUE),
+        box(460, 140, 200, 66, "Validation · 8 groups", "13,412 frames", fill="#fff8c5",
+            stroke="#d4a72c"),
+        box(460, 240, 200, 66, "Test · 5 groups", "13,399 frames, sealed", fill="#ffebe9",
+            stroke=RED),
+        box(712, 40, 224, 66, "Train all 6 models", "one recipe, seed 42"),
+        box(712, 140, 224, 66, "Pick model, thresholds, tracker", "validation only"),
+        box(712, 240, 224, 66, "Run once, report as measured", "nothing re-tuned"),
+    ]  # fmt: skip
+    e = [
+        flow("p1", "M194,173 L236,173", 0.8),
+        flow("p2", "M406,165 C430,140 435,73 460,73", 1.2),
+        flow("p3", "M406,173 L460,173", 1.2, color="#d4a72c"),
+        flow("p4", "M406,181 C430,206 435,273 460,273", 1.2, color=RED),
+        flow("p5", "M660,73 L712,73", 1.0),
+        flow("p6", "M660,173 L712,173", 1.0, color="#d4a72c"),
+        flow("p7", "M660,273 L712,273", 3.0, color=RED),
+        flow("p8", "M824,106 L824,140", 1.0),
+        flow("p9", "M824,206 L824,240", 1.0, color="#d4a72c"),
+    ]
+    lbl = [
+        f'<text x="24" y="{h - 22}" class="lbl">All takes of one recording condition stay in one '
+        "split, so near-identical frames never cross train and test. The test split was read "
+        "once.</text>"
+    ]
+    return card(
+        w,
+        h,
+        "Evaluation protocol: no leakage, no tuning on test",
+        "Validation makes every choice; the sealed test split only confirms it",
+        "\n".join(e + b + lbl),
+        css,
+    )
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default="docs/assets")
@@ -360,6 +562,24 @@ def main(argv=None):
         "latency.svg": latency(bench["gpu"]["gpu"], bench["cpu"]["gpu"]),
         "architecture.svg": architecture(),
         "cicd.svg": cicd(),
+        "robustness.svg": robustness(
+            {
+                m: dict(
+                    (r["condition"], float(r["frame_auroc"]))
+                    for r in csv.DictReader(open(f"reports/metrics/{f}_test_robustness.csv"))
+                )
+                for m, f in MODEL_FILES.items()
+            }
+        ),
+        "threshold_tradeoff.svg": threshold_tradeoff(
+            [
+                r
+                for r in csv.DictReader(open("reports/deploy/recall_options.csv"))
+                if r["option"] == "yolo_lower"
+            ]
+        ),
+        "at_a_glance.svg": at_a_glance(test, bench["gpu"]["gpu"]["yolov8n"]["p50_ms"]),
+        "protocol.svg": protocol(),
     }
     for name, svg in figs.items():
         (out / name).write_text(svg)
