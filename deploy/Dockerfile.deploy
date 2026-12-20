@@ -45,6 +45,7 @@ LABEL org.opencontainers.image.title="visioninspect" \
       org.opencontainers.image.source="https://github.com/bmaged23/industrial-visual-inspection-platform" \
       org.opencontainers.image.url="https://github.com/bmaged23/industrial-visual-inspection-platform" \
       org.opencontainers.image.documentation="https://github.com/bmaged23/industrial-visual-inspection-platform/blob/main/deploy/README.md" \
+      org.opencontainers.image.licenses="MIT AND CC-BY-4.0" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.base.name="docker.io/library/python:3.12-slim-bookworm" \

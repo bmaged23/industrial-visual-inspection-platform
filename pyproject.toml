@@ -6,6 +6,7 @@ build-backend = "hatchling.build"
 name = "visioninspect"
 version = "0.1.0"
 description = "Industrial fabric defect detection, localization and inspection service"
+license = "MIT"
 requires-python = ">=3.11,<3.13"
 dependencies = [
   "numpy>=1.26",

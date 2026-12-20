@@ -10,8 +10,10 @@ textile footage.**
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB)
 ![PyTorch](https://img.shields.io/badge/training-PyTorch-EE4C2C)
 ![ONNX Runtime](https://img.shields.io/badge/serving-ONNX%20Runtime%20(CUDA)-005CED)
-![Docker](https://img.shields.io/badge/image-ghcr.io-2496ED)
-![Data](https://img.shields.io/badge/data-TSFabrics%20CC%20BY%204.0-lightgrey)
+[![Docker Hub](https://img.shields.io/badge/Docker%20Hub-bmaged23%2Fvisioninspect-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/bmaged23/visioninspect)
+[![GHCR](https://img.shields.io/badge/GHCR-visioninspect-2496ED?logo=github)](https://github.com/bmaged23/industrial-visual-inspection-platform/pkgs/container/visioninspect)
+![License](https://img.shields.io/badge/code-MIT-green)
+![Data](https://img.shields.io/badge/models%20%26%20data-CC%20BY%204.0-lightgrey)
 
 <p align="center">
   <img src="docs/assets/demo.gif" width="800" alt="Live replay: raw frame | YOLOv8n box, U-Net outline, ground truth in magenta, red bar when an alarm is confirmed">
@@ -38,7 +40,7 @@ tuned on test data.
   sees it: defect events caught versus false alarms per hour.
 - **Production path.** ONNX export with PyTorch parity < 1e-5, FastAPI service with Prometheus
   metrics, and a self-contained CPU/GPU Docker image with both models inside. CI/CD builds,
-  smoke-tests, scans and ships that image to GHCR on every merge and tag.
+  smoke-tests, scans and ships that image to Docker Hub and GHCR on every merge and tag.
 - **Honest reporting.** The limits (rare defect types, lighting coverage) are measured and
   written down, not hidden.
 
@@ -112,11 +114,19 @@ off the critical path while every alarm still gets an outline. Package-level des
 
 ## Quick start
 
-**Run the service** (both models are inside the image):
+**Run the service.** Both models are inside the image, published to Docker Hub and GHCR:
+
+| Image | Docker Hub | GitHub Container Registry |
+|---|---|---|
+| CPU | `bmaged23/visioninspect:cpu` | `ghcr.io/bmaged23/visioninspect:cpu` |
+| NVIDIA GPU (CUDA 12, driver 525+) | `bmaged23/visioninspect:gpu` | `ghcr.io/bmaged23/visioninspect:gpu` |
+
+Versioned tags (`X.Y.Z-cpu`, `X.Y.Z-gpu`) and commit tags (`sha-<commit>-*`) are listed in the
+[image overview](deploy/README.md).
 
 ```bash
-docker run --rm -p 8000:8000 ghcr.io/bmaged23/visioninspect:cpu
-docker run --rm --gpus all -p 8000:8000 ghcr.io/bmaged23/visioninspect:gpu   # NVIDIA GPU
+docker run --rm -p 8000:8000 bmaged23/visioninspect:cpu
+docker run --rm --gpus all -p 8000:8000 bmaged23/visioninspect:gpu   # NVIDIA GPU
 
 curl -F "file=@frame.png;type=image/png" -F stream_id=line-1 localhost:8000/inspect
 ```
@@ -160,7 +170,7 @@ flowchart LR
     CI --> M["Fetch ONNX models<br/>(GitHub Release models-v1.0.0)"]
     M --> B["Build CPU + GPU images<br/>real models inside"]
     B --> ST["Smoke test on a real frame<br/>+ Trivy"]
-    ST --> G["Push to GHCR<br/>:cpu :gpu :X.Y.Z-* :sha-*"]
+    ST --> G["Push to Docker Hub + GHCR<br/>:cpu :gpu :X.Y.Z-* :sha-*"]
     M --> HF["Tags: Hugging Face model + Space"]
 ```
 
@@ -207,11 +217,11 @@ runners have no GPU.
 | Area | What's in place |
 |---|---|
 | Testing | 77 tests: metrics, splits, tracker, ONNX parity, API, end-to-end replay on synthetic data |
-| CI/CD | `ci.yml` gates every PR; `cd.yml` ships smoke-tested CPU/GPU images to GHCR on main and tags |
+| CI/CD | `ci.yml` gates every PR; `cd.yml` ships smoke-tested CPU/GPU images to Docker Hub and GHCR on main and tags |
 | Serving | ONNX Runtime (CUDA or CPU), rate limiting, upload limits, timeouts, health/readiness probes |
 | Observability | Prometheus metrics (latency, flagged frames, alarms, drift PSI), Grafana dashboard, alert rules |
 | MLOps | MLflow registry with release gates and rollback, Airflow retraining DAG, run provenance |
-| Release | Tag `vX.Y.Z`: versioned images on GHCR, models + model card + demo Space on Hugging Face |
+| Release | Tag `vX.Y.Z`: versioned images on Docker Hub and GHCR, models + model card + demo Space on Hugging Face |
 
 ## Data and license
 
@@ -219,3 +229,6 @@ runners have no GPU.
 93,196 frames, 22 sequences, 7 defect types with pixel masks. Annotation issues found and the
 cleaning rule applied are documented in [reports/data_qa](reports/data_qa/README.md).
 Project status and decisions: [STATUS.md](STATUS.md).
+
+Code: [MIT](LICENSE). Trained models: CC BY 4.0, derived from TSFabrics; please credit the
+dataset authors when you use them.

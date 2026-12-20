@@ -8,10 +8,10 @@ into alarms (3 hits within 10 frames). Both ONNX models and the frozen setting
 ## Quick start
 
 ```bash
-# CPU
-docker run --rm -p 8000:8000 ghcr.io/bmaged23/visioninspect:cpu
+# CPU (Docker Hub; the same tags are on ghcr.io/bmaged23/visioninspect)
+docker run --rm -p 8000:8000 bmaged23/visioninspect:cpu
 # NVIDIA GPU (driver 525+, NVIDIA Container Toolkit)
-docker run --rm --gpus all -p 8000:8000 ghcr.io/bmaged23/visioninspect:gpu
+docker run --rm --gpus all -p 8000:8000 bmaged23/visioninspect:gpu
 
 curl localhost:8000/ready                       # {"ready":true,"mode":"pipeline"}
 curl -F "file=@frame.png;type=image/png" -F stream_id=line-1 -F frame_index=0 \

@@ -1,6 +1,7 @@
 # Continuous delivery of the deployed pipeline (YOLOv8n screen + U-Net outlines + tracker).
 #
 #   push to main      -> ghcr.io/<owner>/visioninspect:{cpu,gpu}, :main-{cpu,gpu}, :sha-<sha>-{cpu,gpu}
+#                        and the same tags on docker.io/<DOCKERHUB_USERNAME>/visioninspect
 #   push tag vX.Y.Z   -> ghcr.io/<owner>/visioninspect:X.Y.Z-{cpu,gpu}, plus the tags above
 #   manual dispatch   -> same as main; optionally also publish to the Hugging Face Hub
 #
@@ -8,7 +9,9 @@
 # baked in must start, answer POST /inspect on a real example frame and pass the Trivy scan
 # before it is pushed. The ONNX models are versioned separately from the code: they are the
 # assets of the GitHub Release named by the repository variable MODEL_RELEASE (default models-v1.0.0).
-# Pushing uses the built-in GITHUB_TOKEN; Hugging Face needs the secret HF_TOKEN.
+# GHCR uses the built-in GITHUB_TOKEN. Docker Hub needs the secret DOCKERHUB_TOKEN (and the
+# variable DOCKERHUB_USERNAME, default bmaged23); without the secret only GHCR is pushed.
+# Hugging Face needs the secret HF_TOKEN.
 name: cd
 on:
   push:
@@ -27,6 +30,7 @@ concurrency:
   cancel-in-progress: false
 env:
   MODEL_RELEASE: ${{ vars.MODEL_RELEASE || 'models-v1.0.0' }}
+  DOCKERHUB_USER: ${{ vars.DOCKERHUB_USERNAME || 'bmaged23' }}
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
@@ -63,6 +67,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      HAS_DOCKERHUB: ${{ secrets.DOCKERHUB_TOKEN != '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -85,7 +91,9 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/visioninspect
+          images: |
+            ghcr.io/${{ github.repository_owner }}/visioninspect
+            name=docker.io/${{ env.DOCKERHUB_USER }}/visioninspect,enable=${{ env.HAS_DOCKERHUB == 'true' }}
           flavor: |
             latest=false
             suffix=-${{ matrix.variant }},onlatest=false
@@ -120,16 +128,32 @@ jobs:
           severity: CRITICAL
           ignore-unfixed: true
           exit-code: "1"
-      - name: Push to GHCR
+      - name: Push to GHCR and Docker Hub
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          if [ "$HAS_DOCKERHUB" = true ]; then
+            echo "$DOCKERHUB_TOKEN" | docker login docker.io -u "$DOCKERHUB_USER" --password-stdin
+          else
+            echo "::notice::secret DOCKERHUB_TOKEN not set: pushing to GHCR only"
+          fi
           for t in $TAGS; do
             t=$(echo "$t" | tr A-Z a-z)
             docker tag visioninspect:${{ matrix.variant }} "$t" && docker push "$t"
           done
-          docker inspect --format '{{index .RepoDigests 0}}' "$t" | tee digest-${{ matrix.variant }}.txt
+          docker inspect --format '{{join .RepoDigests "\n"}}' visioninspect:${{ matrix.variant }} | tee digest-${{ matrix.variant }}.txt
+      - name: Docker Hub overview from deploy/README.md
+        if: env.HAS_DOCKERHUB == 'true' && matrix.variant == 'cpu'
+        continue-on-error: true  # needs a token with admin scope; the images are already pushed
+        uses: peter-evans/dockerhub-description@v4
+        with:
+          username: ${{ env.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.DOCKERHUB_USER }}/visioninspect
+          short-description: "Real-time fabric defect inspection: YOLOv8n + U-Net (ONNX), CPU and GPU, POST /inspect"
+          readme-filepath: deploy/README.md
       - uses: actions/upload-artifact@v4
         with:
           name: digest-${{ matrix.variant }}
