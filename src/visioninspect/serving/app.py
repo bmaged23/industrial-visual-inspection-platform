@@ -16,6 +16,7 @@ Configuration by environment variables (see .env.example):
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import threading
 import time
@@ -80,6 +81,37 @@ def _load_predictor():
         return None, f"{type(e).__name__}: {e}"
 
 
+log = logging.getLogger("visioninspect.serving")
+GPU_PROVIDERS = ("CUDAExecutionProvider", "TensorrtExecutionProvider")
+
+
+def cuda_device_count() -> int:
+    """Number of CUDA devices the NVIDIA driver reports; 0 without a driver or a GPU.
+
+    Asked from the driver directly (libcuda), because creating an ONNX Runtime CUDA session on
+    a machine without a GPU can crash the process instead of raising."""
+    import ctypes
+
+    try:
+        cuda = ctypes.CDLL("libcuda.so.1")
+        n = ctypes.c_int(0)
+        if cuda.cuInit(0) != 0 or cuda.cuDeviceGetCount(ctypes.byref(n)) != 0:
+            return 0
+        return n.value
+    except OSError:
+        return 0
+
+
+def usable_providers(providers: list[str]) -> list[str]:
+    """Drop GPU execution providers when no CUDA device is visible, so the GPU image falls back
+    to CPU (with a warning) on a machine or container without a GPU."""
+    if any(p in GPU_PROVIDERS for p in providers) and cuda_device_count() == 0:
+        cpu = [p for p in providers if p not in GPU_PROVIDERS] or ["CPUExecutionProvider"]
+        log.warning("no CUDA device visible: using %s instead of %s", cpu, providers)
+        return cpu
+    return providers
+
+
 def _load_pipeline():
     cfg_path, yolo = os.environ.get("VI_DEPLOY"), os.environ.get("VI_YOLO_ONNX")
     if not (cfg_path and yolo):
@@ -92,6 +124,8 @@ def _load_pipeline():
         prov = os.environ.get("VI_PROVIDERS")  # e.g. CUDAExecutionProvider,CPUExecutionProvider
         providers = [p.strip() for p in prov.split(",") if p.strip()] if prov else None
         if providers:
+            providers = usable_providers(providers)
+        if providers and any(p in GPU_PROVIDERS for p in providers):
             try:
                 import onnxruntime as ort
 
