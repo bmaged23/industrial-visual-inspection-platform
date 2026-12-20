@@ -1,0 +1,158 @@
+# Continuous delivery of the deployed pipeline (YOLOv8n screen + U-Net outlines + tracker).
+#
+#   push to main      -> ghcr.io/<owner>/visioninspect:{cpu,gpu}, :main-{cpu,gpu}, :sha-<sha>-{cpu,gpu}
+#   push tag vX.Y.Z   -> ghcr.io/<owner>/visioninspect:X.Y.Z-{cpu,gpu}, plus the tags above
+#   manual dispatch   -> same as main; optionally also publish to the Hugging Face Hub
+#
+# Every image is gated: the full ci workflow passes first, then the image with the REAL models
+# baked in must start, answer POST /inspect on a real example frame and pass the Trivy scan
+# before it is pushed. The ONNX models are versioned separately from the code: they are the
+# assets of the GitHub Release named by the repository variable MODEL_RELEASE (default models-v1.0.0).
+# Pushing uses the built-in GITHUB_TOKEN; Hugging Face needs the secret HF_TOKEN.
+name: cd
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      hf_user:
+        description: "Hugging Face username (empty: skip Hugging Face)"
+        default: ""
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  MODEL_RELEASE: ${{ vars.MODEL_RELEASE || 'models-v1.0.0' }}
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  models:
+    runs-on: ubuntu-latest
+    outputs:
+      found: ${{ steps.dl.outputs.found }}
+    steps:
+      - name: Download models from the model release
+        id: dl
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p artifacts/deploy
+          if gh release download "$MODEL_RELEASE" -R "${{ github.repository }}" \
+               -p yolov8n.onnx -p unet.onnx -p 'example_*.png' -D artifacts/deploy; then
+            echo "found=true" >> "$GITHUB_OUTPUT"; ls -la artifacts/deploy
+          else
+            echo "::warning::release $MODEL_RELEASE with the ONNX models not found; no image is built"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.dl.outputs.found == 'true'
+        with:
+          name: models
+          path: artifacts/deploy
+
+  image:
+    needs: [ci, models]
+    if: needs.models.outputs.found == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: cpu
+            ort: onnxruntime==1.32.0
+            providers: CPUExecutionProvider
+          - variant: gpu
+            ort: onnxruntime-gpu[cuda,cudnn]==1.22.0  # CUDA 12: runs on drivers >= 525; 1.32 needs CUDA 13 drivers
+            providers: CUDAExecutionProvider,CPUExecutionProvider
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: models
+          path: artifacts/deploy
+      - name: Free disk space (the GPU image carries the CUDA libraries)
+        if: matrix.variant == 'gpu'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/visioninspect
+          flavor: |
+            latest=false
+            suffix=-${{ matrix.variant }},onlatest=false
+          tags: |
+            type=semver,pattern={{version}}
+            type=ref,event=branch
+            type=sha,format=short
+            type=raw,value=${{ matrix.variant }},suffix=,enable=${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+          labels: |
+            org.opencontainers.image.title=visioninspect
+            ai.visioninspect.models=yolov8n+unet (release ${{ env.MODEL_RELEASE }})
+      - name: Build
+        env:
+          LABELS: ${{ steps.meta.outputs.labels }}
+        run: |
+          args=()
+          while IFS= read -r l; do [ -n "$l" ] && args+=(--label "$l"); done <<< "$LABELS"
+          docker build -f deploy/Dockerfile.deploy "${args[@]}" \
+            --build-arg ORT="${{ matrix.ort }}" --build-arg PROVIDERS="${{ matrix.providers }}" \
+            -t visioninspect:${{ matrix.variant }} .
+          docker images visioninspect
+      - name: Smoke test with the real models (CPU runner; the GPU image falls back to CPU)
+        run: deploy/smoke_test.sh visioninspect:${{ matrix.variant }} "$(ls artifacts/deploy/example_*.png | head -1)"
+      - name: Fail on fixable CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: visioninspect:${{ matrix.variant }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Push to GHCR
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for t in $TAGS; do
+            t=$(echo "$t" | tr A-Z a-z)
+            docker tag visioninspect:${{ matrix.variant }} "$t" && docker push "$t"
+          done
+          docker inspect --format '{{index .RepoDigests 0}}' "$t" | tee digest-${{ matrix.variant }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.variant }}
+          path: digest-${{ matrix.variant }}.txt
+
+  huggingface:
+    # Tags and manual runs only: publishes the model repo + model card and the Gradio Space.
+    needs: [ci, models]
+    if: needs.models.outputs.found == 'true' && (startsWith(github.ref, 'refs/tags/v') || inputs.hf_user != '') && (inputs.hf_user != '' || vars.HF_USER != '')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: models
+          path: artifacts/deploy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Upload model repo and Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_USER: ${{ inputs.hf_user || vars.HF_USER }}
+        run: |
+          test -n "$HF_TOKEN" || { echo "repository secret HF_TOKEN is not set"; exit 1; }
+          pip install -q "huggingface_hub>=0.24"
+          mkdir -p space/examples && cp artifacts/deploy/example_*.png space/examples/ || true
+          python scripts/deployment/publish_huggingface.py --user "$HF_USER" --models artifacts/deploy \
+            --examples space/examples

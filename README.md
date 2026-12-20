@@ -6,13 +6,17 @@
 textile footage.**
 
 [![CI](https://github.com/bmaged23/industrial-visual-inspection-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/bmaged23/industrial-visual-inspection-platform/actions/workflows/ci.yml)
+[![CD](https://github.com/bmaged23/industrial-visual-inspection-platform/actions/workflows/cd.yml/badge.svg)](https://github.com/bmaged23/industrial-visual-inspection-platform/actions/workflows/cd.yml)
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB)
 ![PyTorch](https://img.shields.io/badge/training-PyTorch-EE4C2C)
 ![ONNX Runtime](https://img.shields.io/badge/serving-ONNX%20Runtime%20(CUDA)-005CED)
 ![Docker](https://img.shields.io/badge/image-ghcr.io-2496ED)
 ![Data](https://img.shields.io/badge/data-TSFabrics%20CC%20BY%204.0-lightgrey)
 
-<!-- DEMO_GIF -->
+<p align="center">
+  <img src="docs/assets/demo.gif" width="800" alt="Live replay: raw frame | YOLOv8n box, U-Net outline, ground truth in magenta, red bar when an alarm is confirmed">
+  <br><sub>Replay of a sealed-test recording at 30 fps. Left: camera frame. Right: YOLOv8n box (yellow), U-Net outline, ground truth (magenta) and the red bar when the tracker confirms a defect event.</sub>
+</p>
 
 </div>
 
@@ -33,8 +37,8 @@ tuned on test data.
 - **Alarm-level evaluation.** Beyond frame AUROC, the system is scored the way an operator
   sees it: defect events caught versus false alarms per hour.
 - **Production path.** ONNX export with PyTorch parity < 1e-5, FastAPI service with Prometheus
-  metrics, and a self-contained CPU/GPU Docker image with both models inside. CI covers lint,
-  tests, smoke training and an image scan.
+  metrics, and a self-contained CPU/GPU Docker image with both models inside. CI/CD builds,
+  smoke-tests, scans and ships that image to GHCR on every merge and tag.
 - **Honest reporting.** The limits (rare defect types, lighting coverage) are measured and
   written down, not hidden.
 
@@ -140,6 +144,41 @@ python scripts/deployment/evaluate_on_test.py ...        # one sealed-test run +
 Training and full-dataset evaluation ran on Kaggle. [kaggle/](kaggle/README.md) builds kernels
 that embed the exact commit they run.
 
+## CI/CD
+
+```mermaid
+flowchart LR
+    PR["Pull request"] --> CI
+    MAIN["Push to main / tag vX.Y.Z"] --> CI
+    subgraph CI["ci.yml (every PR)"]
+        L["Ruff lint + format"] --> T["Tests (77)"]
+        T --> S["Smoke-train all 6 models"]
+        T --> D1["Research image: build, /health, Trivy"]
+        T --> MG["Model regression gate<br/>released ONNX on a fixed val clip"]
+        T --> D2["Deploy image with stand-in ONNX: build, POST /inspect, Trivy"]
+    end
+    CI --> M["Fetch ONNX models<br/>(GitHub Release models-v1.0.0)"]
+    M --> B["Build CPU + GPU images<br/>real models inside"]
+    B --> ST["Smoke test on a real frame<br/>+ Trivy"]
+    ST --> G["Push to GHCR<br/>:cpu :gpu :X.Y.Z-* :sha-*"]
+    M --> HF["Tags: Hugging Face model + Space"]
+```
+
+| Gate | Pass bar | Where |
+|---|---|---|
+| Lint | `ruff check` and `ruff format --check`, zero findings | every PR |
+| Tests | 100% pass (unit + integration on a synthetic dataset) | every PR |
+| Smoke training | all six models train a few steps on CPU | every PR |
+| Model regression | on a fixed labelled validation clip versus the models-v1.0.0 baseline: at most 1 fewer defect event caught, at most 1 more false alarm, frame AUROC drop ≤ 0.005, AP drop ≤ 0.01, ONNX score drift ≤ 1e-4 (same models), CPU pipeline p50 ≤ 120 ms | every PR and before every image push |
+| Images | build, start, answer `/ready` and `POST /inspect` | every PR (stand-in models), CD (real models) |
+| Security | no fixable CRITICAL CVE (Trivy) | every PR and every pushed image |
+
+Code and models are versioned separately: images are rebuilt from the code on every merge,
+and the weights come from a GitHub Release (`MODEL_RELEASE`, default `models-v1.0.0`). The
+regression clip holds validation frames only; the sealed test split is never used by CI. GPU
+latency is measured on real hardware (`scripts/deployment/benchmark_onnx.py`), since CI
+runners have no GPU.
+
 ## Repository structure
 
 ```
@@ -167,12 +206,12 @@ that embed the exact commit they run.
 
 | Area | What's in place |
 |---|---|
-| Testing | 76 tests: metrics, splits, tracker, ONNX parity, API, end-to-end replay on synthetic data |
-| CI | Ruff lint/format, tests, smoke training of all six models, Docker build + smoke run, Trivy scan |
+| Testing | 77 tests: metrics, splits, tracker, ONNX parity, API, end-to-end replay on synthetic data |
+| CI/CD | `ci.yml` gates every PR; `cd.yml` ships smoke-tested CPU/GPU images to GHCR on main and tags |
 | Serving | ONNX Runtime (CUDA or CPU), rate limiting, upload limits, timeouts, health/readiness probes |
 | Observability | Prometheus metrics (latency, flagged frames, alarms, drift PSI), Grafana dashboard, alert rules |
 | MLOps | MLflow registry with release gates and rollback, Airflow retraining DAG, run provenance |
-| Release | `publish` workflow: images to GHCR, models + model card + demo Space to Hugging Face |
+| Release | Tag `vX.Y.Z`: versioned images on GHCR, models + model card + demo Space on Hugging Face |
 
 ## Data and license
 

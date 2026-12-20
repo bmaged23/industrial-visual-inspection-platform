@@ -1,0 +1,9 @@
+{"minute": 0, "requests": 1801, "fps": 30.016666666666666, "p95_ms": 46.00037900127063, "errors": 0, "late_frames": 428, "loops": 3, "alarms": 12, "endpoint": "inspect", "mode": "looped_replay"}
+{"minute": 1, "requests": 1800, "fps": 30.0, "p95_ms": 44.771844450588105, "errors": 0, "late_frames": 378, "loops": 6, "alarms": 12, "endpoint": "inspect", "mode": "looped_replay"}
+{"minute": 2, "requests": 1800, "fps": 30.0, "p95_ms": 48.169363199849606, "errors": 0, "late_frames": 416, "loops": 9, "alarms": 12, "endpoint": "inspect", "mode": "looped_replay"}
+{"minute": 3, "requests": 1800, "fps": 30.0, "p95_ms": 44.1506446508356, "errors": 0, "late_frames": 352, "loops": 12, "alarms": 12, "endpoint": "inspect", "mode": "looped_replay"}
+{"minute": 4, "requests": 1800, "fps": 30.0, "p95_ms": 40.51147325017155, "errors": 0, "late_frames": 346, "loops": 15, "alarms": 12, "endpoint": "inspect", "mode": "looped_replay"}
+{"minute": 5, "requests": 1800, "fps": 30.0, "p95_ms": 45.60022509904224, "errors": 0, "late_frames": 439, "loops": 18, "alarms": 12, "endpoint": "inspect", "mode": "looped_replay"}
+{"minute": 6, "requests": 1800, "fps": 30.0, "p95_ms": 43.78174980010954, "errors": 0, "late_frames": 375, "loops": 21, "alarms": 12, "endpoint": "inspect", "mode": "looped_replay"}
+{"minute": 7, "requests": 1800, "fps": 30.0, "p95_ms": 47.98013379968322, "errors": 0, "late_frames": 432, "loops": 24, "alarms": 12, "endpoint": "inspect", "mode": "looped_replay"}
+{"minute": 8, "requests": 1800, "fps": 30.0, "p95_ms": 53.909714699238954, "errors": 0, "late_frames": 594, "loops": 27, "alarms": 12, "endpoint": "inspect", "mode": "looped_replay"}

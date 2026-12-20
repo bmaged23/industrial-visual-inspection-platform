@@ -33,7 +33,7 @@ def main(argv=None) -> int:
                 "release_gates_passed": passed,
                 "license_dataset": "CC-BY-4.0 (attribution required)",
                 "would_publish": [
-                    "Docker Hub image (via release.yml)",
+                    "GHCR image (via cd.yml)",
                     "Hugging Face model cards and weights",
                     "Roboflow YOLOv8 weights (only if authorised)",
                 ],
@@ -45,7 +45,7 @@ def main(argv=None) -> int:
         if missing or not passed:
             print("refusing: evidence missing or gates not passed", file=sys.stderr)
             return 1
-        print("publication steps are run by release.yml with owner approval", file=sys.stderr)
+        print("publication runs in cd.yml (push to main or a tag)", file=sys.stderr)
     return 0
 
 

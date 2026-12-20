@@ -6,6 +6,9 @@ on:
   workflow_call:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   lint-test:
     runs-on: ubuntu-latest
@@ -86,3 +89,65 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
           skip-setup-trivy: true
+
+  model-gate:
+    # Model regression gate: the deployed pipeline with the released ONNX models replays a
+    # fixed labelled VALIDATION clip; fails on fewer caught events, more false alarms, lower
+    # frame AUROC/AP, ONNX score drift or a CPU latency over budget versus the models-v1.0.0 baseline.
+    # Bars: configs/gates.yaml (regression). Baseline: configs/regression_baseline.json.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: lint-test
+    env:
+      MODEL_RELEASE: ${{ vars.MODEL_RELEASE || 'models-v1.0.0' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv
+      - run: uv sync --locked --extra dev --extra export
+      - name: Models and evaluation clip from the model release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$MODEL_RELEASE" -R "${{ github.repository }}" \
+            -p yolov8n.onnx -p unet.onnx -p eval_clip.zip -D artifacts/deploy
+      - name: Regression gate
+        run: |
+          uv run python scripts/evaluation/regression_gate.py --clip artifacts/deploy/eval_clip.zip \
+            --yolo artifacts/deploy/yolov8n.onnx --unet artifacts/deploy/unet.onnx
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-report
+          path: reports/regression/report.json
+
+  deploy-image:
+    # The shipped image (deploy/Dockerfile.deploy) built with stand-in ONNX models of the same
+    # input/output layout, so every PR proves the serving image builds, starts and answers
+    # POST /inspect. The real models are only baked in by the cd workflow.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: lint-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Stand-in models
+        run: |
+          pip install -q "onnx>=1.16" numpy pyyaml
+          python scripts/deployment/make_standin_models.py --out artifacts/deploy
+      - name: Build
+        run: docker build -f deploy/Dockerfile.deploy -t visioninspect:deploy-ci .
+      - name: Smoke test
+        run: deploy/smoke_test.sh visioninspect:deploy-ci artifacts/deploy/example_standin.png
+      - name: Fail on fixable CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: visioninspect:deploy-ci
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"

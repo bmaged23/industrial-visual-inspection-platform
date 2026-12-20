@@ -14,3 +14,4 @@ mlruns/
 *.onnx
 *.zip
 build/
+reports/regression/

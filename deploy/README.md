@@ -21,7 +21,7 @@ onnxruntime-gpu 1.32 ships CUDA 13 libraries and silently falls back to CPU on o
 check `GET /version`, which lists the active execution providers.
 
 Published images: `ghcr.io/bmaged23/visioninspect:cpu` and `:gpu`, built and smoke-tested by
-`.github/workflows/publish.yml`.
+`.github/workflows/cd.yml` on every push to main and every version tag.
 
 | Endpoint | Purpose |
 |---|---|

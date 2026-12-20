@@ -19,3 +19,15 @@ optimized_vs_pytorch:
   precision_drop_max: 0.02
 # Spec page 5. Heuristic, not factory approved. Mask area as percent of frame.
 severity_percent: {medium: 0.1, critical: 0.5}
+# Model regression gate (scripts/evaluation/regression_gate.py), run by CI on every PR and
+# before every image push. A fixed labelled clip of VALIDATION frames (release asset
+# eval_clip.zip) is replayed through the deployed pipeline and compared with the models-v1.0.0
+# baseline in configs/regression_baseline.json. Test data is never used here.
+regression:
+  events_caught_drop_max: 1        # events (out of the clip's ground-truth events)
+  false_events_rise_max: 1         # confirmed alarms with no matching defect
+  frame_auroc_drop_max: 0.005
+  frame_ap_drop_max: 0.01
+  onnx_score_drift_max: 1.0e-4     # max |screen score - reference| per frame, same models only
+  cpu_p50_ms_max: 120              # pipeline p50 per frame on a 4-vCPU CI runner (baseline
+                                   # machine: 29 ms). Catches e.g. U-Net running on every frame.

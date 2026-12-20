@@ -34,6 +34,7 @@ repository root; the library code they call lives in `src/visioninspect/`.
 | `analyze_missed_events.py` | Which validation events are missed and what more recall would cost |
 | `render_corruptions.py` | Before/after images of every corruption, for inspection |
 | `benchmark_latency.py` | Batch-1 latency of a PyTorch or ONNX model on real frames |
+| `regression_gate.py` | CI model regression gate: replays a fixed validation clip, fails on regressions versus the baseline |
 
 ## deployment: export, checks, serving, publishing
 
@@ -46,6 +47,7 @@ repository root; the library code they call lives in `src/visioninspect/`.
 | `replay_video.py` | Replays a sequence, video file or camera through a model, writing an annotated MP4 |
 | `soak_test.py` | Sustained 30 fps load against the running API, logged per minute |
 | `release_checklist.py` | Checks that the evidence for a release exists (dry run) |
-| `publish_huggingface.py` | Uploads the models, model card and demo Space (run by `.github/workflows/publish.yml`) |
+| `publish_huggingface.py` | Uploads the models, model card and demo Space (run by `.github/workflows/cd.yml`) |
+| `make_standin_models.py` | Tiny ONNX models with the deployed layout, so CI can build and smoke-test the image |
 
 Kaggle kernels call these same scripts through `kaggle/runner.py`.

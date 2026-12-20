@@ -1,4 +1,4 @@
-"""Publish the deployed models and the live demo to the Hugging Face Hub (run by publish.yml).
+"""Publish the deployed models and the live demo to the Hugging Face Hub (run by cd.yml).
 
 Model repo <user>/visioninspect-fabric-defects: yolov8n.onnx, unet.onnx, deploy.yaml, the model
   card (docs/model_card.md) and the reports it cites.

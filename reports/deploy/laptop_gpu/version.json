@@ -1,0 +1,1 @@
+{"service":"0.1.0","model_version":"yolov8n+unet-seed42","backend":"onnxruntime","providers":["CUDAExecutionProvider","CPUExecutionProvider"],"yolo_threshold":0.6,"tracker":{"max_gap":10,"confirm_hits":3,"confirm_window":10,"iou_min":0.1,"centroid_max_px":200,"fast_critical":true,"fps":30}}
