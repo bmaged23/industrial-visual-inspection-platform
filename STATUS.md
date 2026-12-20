@@ -5,7 +5,7 @@ Values: DONE / IN PROGRESS / FAILED / BLOCKED / NOT STARTED.
 Updated 2026-12-18. All six models are trained on TSFabrics (Kaggle) and evaluated on the full
 validation split (13,412 frames, cleaned labels) and once on the sealed test split (13,399 frames,
 6 sequences), clean and under five moderate corruptions. Every threshold was frozen on validation.
-Comparison page: https://claude.ai/artifact/EGiTvXpa2qdQh6Kc6axsYL ; numbers in
+Numbers in
 `reports/metrics/model_comparison.csv` and `reports/metrics/<model>_*`.
 
 ## Results (real data)
