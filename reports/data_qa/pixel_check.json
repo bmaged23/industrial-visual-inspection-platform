@@ -1,0 +1,14 @@
+{
+  "decoded": 100447,
+  "failed": 0,
+  "failures": [],
+  "shapes": {
+    "image 640x800": 93196,
+    "cutline_mask 640x800": 2884,
+    "cutline_mask 640x800x4": 66,
+    "cutline_mask 640x800x3": 996,
+    "defect_mask 640x800": 2955,
+    "defect_mask 640x800x4": 65,
+    "defect_mask 640x800x3": 285
+  }
+}

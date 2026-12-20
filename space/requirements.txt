@@ -1,0 +1,6 @@
+onnxruntime==1.32.0
+opencv-python-headless>=4.10
+numpy>=1.26
+scipy>=1.11
+pyyaml>=6
+huggingface_hub>=0.24

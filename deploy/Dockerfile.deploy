@@ -1,0 +1,60 @@
+# Self-contained image of the deployed pipeline (POST /inspect): YOLOv8n screens every frame,
+# U-Net outlines flagged frames, the event tracker raises alarms. Both ONNX models and the
+# frozen setting (configs/deploy.yaml) are baked in; only the serving dependencies (no PyTorch,
+# pandas or training code dependencies), no volumes needed.
+#
+# Put the two models in artifacts/deploy/ (vi-deploy kernel output), then:
+#   CPU: docker build -f deploy/Dockerfile.deploy -t visioninspect:deploy .
+#   GPU: docker build -f deploy/Dockerfile.deploy --build-arg ORT="onnxruntime-gpu[cuda,cudnn]==1.22.0" \
+#          --build-arg PROVIDERS=CUDAExecutionProvider,CPUExecutionProvider \
+#          -t visioninspect:deploy-gpu .
+#   docker run --rm -p 8000:8000 visioninspect:deploy            (GPU: add --gpus all)
+FROM python:3.12-slim-bookworm AS build
+ARG ORT=onnxruntime==1.32.0
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+WORKDIR /src
+COPY pyproject.toml README.md ./
+COPY src ./src
+# Optional extra CA (only behind a TLS-inspecting proxy): --secret id=ca,src=ca.crt
+RUN --mount=type=secret,id=ca,target=/run/secrets/ca.crt,required=false \
+    if [ -s /run/secrets/ca.crt ]; then export PIP_CERT=/run/secrets/ca.crt; fi \
+ && python -m venv /opt/venv \
+ && /opt/venv/bin/pip install --no-deps . \
+ && /opt/venv/bin/pip install "${ORT}" numpy opencv-python-headless pyyaml scipy \
+      fastapi uvicorn prometheus-client python-multipart
+
+FROM python:3.12-slim-bookworm AS runtime
+ARG PROVIDERS=CPUExecutionProvider
+ARG MODEL_VERSION=yolov8n+unet-seed42
+RUN useradd --create-home --uid 10001 vi
+COPY --from=build /opt/venv /opt/venv
+COPY configs/deploy.yaml /app/configs/deploy.yaml
+COPY artifacts/deploy/yolov8n.onnx artifacts/deploy/unet.onnx /models/
+ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 \
+    VI_DEPLOY=/app/configs/deploy.yaml \
+    VI_YOLO_ONNX=/models/yolov8n.onnx \
+    VI_UNET_ONNX=/models/unet.onnx \
+    VI_PROVIDERS=${PROVIDERS} \
+    VI_EVENTS_DB=/data/events.db \
+    VI_RATE_PER_MIN=6000
+ARG VERSION=dev
+ARG REVISION=unknown
+# OCI labels: GHCR links the package to the repository (source) and shows the description.
+LABEL org.opencontainers.image.title="visioninspect" \
+      org.opencontainers.image.description="Real-time fabric defect inspection: YOLOv8n screens every frame, U-Net outlines flagged frames, an event tracker raises alarms. Both ONNX models inside. POST /inspect on :8000. GTX 1660 Ti: 7 ms per frame." \
+      org.opencontainers.image.source="https://github.com/bmaged23/industrial-visual-inspection-platform" \
+      org.opencontainers.image.url="https://github.com/bmaged23/industrial-visual-inspection-platform" \
+      org.opencontainers.image.documentation="https://github.com/bmaged23/industrial-visual-inspection-platform/blob/main/deploy/README.md" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.base.name="docker.io/library/python:3.12-slim-bookworm" \
+      ai.visioninspect.model_version="${MODEL_VERSION}" \
+      ai.visioninspect.execution_providers="${PROVIDERS}" \
+      ai.visioninspect.training_data="TSFabrics (CC BY 4.0)"
+WORKDIR /app
+RUN mkdir -p /data && chown vi:vi /data
+USER vi
+EXPOSE 8000
+HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=3 \
+  CMD python -c "import urllib.request as u; u.urlopen('http://localhost:8000/ready', timeout=2)"
+CMD ["uvicorn", "visioninspect.serving.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

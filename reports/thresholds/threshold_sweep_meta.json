@@ -1,0 +1,8 @@
+{
+  "split": "val",
+  "frames": 13412,
+  "minutes": 7.4511111111111115,
+  "one_false_event_per_hour": 8.052490307187593,
+  "true_events": 26,
+  "defect_frames": 173
+}

@@ -1,0 +1,11 @@
+models:
+  resnet18:
+    image: 0.014647128991782665
+    target_recall: 0.95
+    val_recall: 0.953757225433526
+    val_precision: 0.018752130923968633
+    status: ok
+    calibrated_on: validation
+    frozen_utc: '2026-12-17T23:08:22.150518+00:00'
+    evidence: /kaggle/working/vi/runs/resnet18/seed42/val_scores.parquet
+

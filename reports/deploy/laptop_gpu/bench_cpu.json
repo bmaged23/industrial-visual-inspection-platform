@@ -1,0 +1,70 @@
+{
+  "machine": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "processor": "",
+  "onnxruntime": "1.22.0",
+  "available_providers": [
+    "TensorrtExecutionProvider",
+    "CUDAExecutionProvider",
+    "CPUExecutionProvider"
+  ],
+  "note": "synthetic 800x640 frames; model + pre/post-processing, excludes decode",
+  "gpu": "NVIDIA GeForce GTX 1660 Ti, 560.76, 6144 MiB",
+  "results": {
+    "gpu": {
+      "yolo_provider": "CPUExecutionProvider",
+      "yolov8n": {
+        "frames": 200,
+        "p50_ms": 46.552193000025,
+        "p95_ms": 56.151252999734425,
+        "p99_ms": 59.55630484899301,
+        "mean_ms": 46.840917855033695,
+        "fps_at_mean": 21.348855782349627
+      },
+      "unet_provider": "CPUExecutionProvider",
+      "unet": {
+        "frames": 200,
+        "p50_ms": 257.66034800017223,
+        "p95_ms": 272.2085233011967,
+        "p99_ms": 277.96613404965683,
+        "mean_ms": 257.3022079850489,
+        "fps_at_mean": 3.8864804458192106
+      },
+      "pipeline_at_val_flag_rate": {
+        "frames": 200,
+        "p50_ms": 46.526823999556655,
+        "p95_ms": 50.33739819937181,
+        "p99_ms": 53.796395829683625,
+        "mean_ms": 48.777606160019786,
+        "fps_at_mean": 20.50121108279485
+      }
+    },
+    "cpu": {
+      "yolo_provider": "CPUExecutionProvider",
+      "yolov8n": {
+        "frames": 200,
+        "p50_ms": 44.95977349961322,
+        "p95_ms": 50.118339199889306,
+        "p99_ms": 53.514091089837166,
+        "mean_ms": 45.20679286491941,
+        "fps_at_mean": 22.120569423892988
+      },
+      "unet_provider": "CPUExecutionProvider",
+      "unet": {
+        "frames": 50,
+        "p50_ms": 258.4067350007899,
+        "p95_ms": 266.7194283000754,
+        "p99_ms": 268.7763021001774,
+        "mean_ms": 257.1918130801714,
+        "fps_at_mean": 3.888148646816692
+      },
+      "pipeline_at_val_flag_rate": {
+        "frames": 200,
+        "p50_ms": 46.800738999991154,
+        "p95_ms": 53.495934249440324,
+        "p99_ms": 63.33966239086061,
+        "mean_ms": 49.48674193991792,
+        "fps_at_mean": 20.207432552623985
+      }
+    }
+  }
+}

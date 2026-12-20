@@ -7,7 +7,7 @@ import itertools
 import numpy as np
 import pandas as pd
 
-from .archive import count_runs
+from visioninspect.data.archive import count_runs
 
 SPLITS = ("train", "val", "test")
 

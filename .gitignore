@@ -13,3 +13,5 @@ mlruns/
 *.ckpt
 *.onnx
 *.zip
+build/
+reports/regression/

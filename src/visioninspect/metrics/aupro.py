@@ -60,3 +60,47 @@ def pro_curve(
 
 def aupro(scores, masks, limit: float = 0.05, valid=None) -> float:
     return normalized_area(*pro_curve(scores, masks, valid), limit)
+
+
+class AUPROAccumulator:
+    """Streaming AUPRO over fixed score bins, for full splits that do not fit in memory.
+
+    Scores are clipped into ``[lo, hi]``; take the range from validation statistics. With
+    enough bins the result matches :func:`aupro` (tested). Regions are 8-connected per image.
+    """
+
+    def __init__(self, lo: float, hi: float, bins: int = 8192):
+        if not hi > lo:
+            raise ValueError("hi must exceed lo")
+        self.lo, self.hi, self.bins = float(lo), float(hi), int(bins)
+        self.normal = np.zeros(self.bins, np.int64)
+        self.region = np.zeros(self.bins, np.float64)
+        self.regions = 0
+
+    def _bin(self, s: np.ndarray) -> np.ndarray:
+        b = ((s - self.lo) / (self.hi - self.lo) * self.bins).astype(np.int64)
+        return b.clip(0, self.bins - 1)
+
+    def update(self, score: np.ndarray, mask: np.ndarray, valid: np.ndarray | None = None):
+        if score.shape != mask.shape:
+            raise ValueError("score map and mask shapes differ")
+        ok = np.ones(mask.shape, bool) if valid is None else valid.astype(bool)
+        truth = (mask > 0) & ok
+        n, comp = cv2.connectedComponents(truth.astype(np.uint8), connectivity=8)
+        s, c = score[ok], comp[ok]
+        self.normal += np.bincount(self._bin(s[c == 0]), minlength=self.bins)
+        if n > 1:
+            sizes = np.bincount(c, minlength=n).astype(float)
+            pos = c > 0
+            np.add.at(self.region, self._bin(s[pos]), 1.0 / sizes[c[pos]])
+            self.regions += n - 1
+
+    def curve(self) -> tuple[np.ndarray, np.ndarray]:
+        if self.regions == 0 or self.normal.sum() == 0:
+            raise ValueError("AUPRO needs at least one defect region and one normal pixel")
+        fpr = np.append(0.0, np.cumsum(self.normal[::-1]) / self.normal.sum())
+        pro = np.append(0.0, np.cumsum(self.region[::-1]) / self.regions)
+        return fpr, pro.clip(max=1.0)
+
+    def compute(self, limit: float = 0.05) -> float:
+        return normalized_area(*self.curve(), limit)

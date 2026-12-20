@@ -1,0 +1,40 @@
+{
+  "model": "padim",
+  "split": "test",
+  "frozen_from": "validation",
+  "image_threshold": 10.51407241821289,
+  "pixel_threshold": 10.697854727543778,
+  "aupro_score_range_from_val": [
+    2.530007839202881,
+    17.833997711278254
+  ],
+  "condition": "clean",
+  "frames": 13399,
+  "frame_auroc": 0.7253150348614057,
+  "frame_auprc": 0.41686815727875187,
+  "aupro_5": 0.48997308597621564,
+  "aupro_30": 0.5930892115071673,
+  "recall_at_threshold": 0.5506849315068493,
+  "precision_at_threshold": 0.028100097861037326,
+  "false_positive_rate_at_threshold": 0.5333742519564216,
+  "event_recall": 0.1,
+  "event_precision": 0.0015384615384615385,
+  "event_f1": 0.00303030303030303,
+  "events_predicted": 1300,
+  "events_true": 20,
+  "events_matched": 2,
+  "false_events": 1298,
+  "monitored_minutes": 7.443888888888889,
+  "false_events_per_minute": 174.37122173296515,
+  "temporal_only": false,
+  "match_iou_min": 0.3,
+  "frame_auroc_ci95": [
+    0.28220709240258857,
+    0.8993873529205922
+  ],
+  "frame_auprc_ci95": [
+    0.006461368297714146,
+    0.7139183673567023
+  ],
+  "bootstrap_resamples": 897
+}

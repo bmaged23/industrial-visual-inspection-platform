@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from visioninspect.localization import Letterbox, regions_from_mask, severity
+from visioninspect.postprocessing.localization import Letterbox, regions_from_mask, severity
 
 
 def test_empty_and_full_masks():

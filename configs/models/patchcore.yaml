@@ -1,0 +1,8 @@
+model: patchcore
+backbone: wide_resnet50_2
+layers: [layer2, layer3]
+coreset_sampling_ratio: 0.1
+num_neighbors: 9
+input_size: [256, 256]
+max_train_frames: 1000   # stratified normals; full split needs ~390 GB of patches
+batch_size: 8

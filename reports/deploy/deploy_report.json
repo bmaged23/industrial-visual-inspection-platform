@@ -1,0 +1,145 @@
+{
+  "config": {
+    "yolo_threshold": 0.6,
+    "unet_pixel_threshold": 0.95,
+    "unet_min_region_px": 1024,
+    "run_unet": true,
+    "tracker": {
+      "max_gap": 10,
+      "confirm_hits": 3,
+      "confirm_window": 10,
+      "iou_min": 0.1,
+      "centroid_max_px": 200,
+      "fast_critical": true,
+      "fps": 30
+    },
+    "yolo_input_hw": [
+      512,
+      640
+    ],
+    "unet_input_size": [
+      640,
+      512
+    ],
+    "model_version": "yolov8n+unet-seed42"
+  },
+  "export_yolo": {
+    "model": "yolov8n",
+    "input": [
+      1,
+      3,
+      512,
+      640
+    ],
+    "opset": 17,
+    "status": "ok",
+    "path": "/kaggle/working/vi/artifacts/deploy/yolov8n.onnx",
+    "seconds": 2.6628572940826416
+  },
+  "export_unet": {
+    "model": "unet",
+    "path": "/kaggle/working/vi/artifacts/deploy/unet.onnx",
+    "opset": 17,
+    "input": [
+      1,
+      3,
+      512,
+      640
+    ],
+    "outputs": [
+      "map"
+    ],
+    "dynamic_axes": null,
+    "status": "ok"
+  },
+  "yolov8n.onnx_mb": 12.123720169067383,
+  "unet.onnx_mb": 93.17598152160645,
+  "parity_yolo": {
+    "frames": 300,
+    "max_score_abs_diff": 8.791685104370117e-07,
+    "mean_score_abs_diff": 7.423533437152703e-08,
+    "flag_agreement_at_threshold": 1.0,
+    "frames_with_different_box_count": 0,
+    "min_best_box_iou": 0.9999943552734447
+  },
+  "parity_unet_map": {
+    "frames": 50,
+    "max_score_abs_diff": null,
+    "max_map_abs_diff": 2.9802322387695312e-06
+  },
+  "parity_unet_mask": {
+    "frames": 50,
+    "max_mask_pixels_different": 1
+  },
+  "speed_cpu": {
+    "yolov8n_onnx": {
+      "warmup": 10,
+      "timed_frames": 300,
+      "p50_ms": 101.84598649999543,
+      "p95_ms": 132.38128585001624,
+      "p99_ms": 174.4174139600352,
+      "mean_ms": 105.479342026667,
+      "sustained_fps": 9.48034697812455
+    },
+    "yolov8n_pytorch": {
+      "warmup": 10,
+      "timed_frames": 300,
+      "p50_ms": 134.56584150003437,
+      "p95_ms": 170.48401974990955,
+      "p99_ms": 197.47128623010553,
+      "mean_ms": 139.47077858332972,
+      "sustained_fps": 7.169901164856208
+    },
+    "unet_onnx": {
+      "warmup": 10,
+      "timed_frames": 100,
+      "p50_ms": 602.9654000000164,
+      "p95_ms": 726.4519368999743,
+      "p99_ms": 808.4619790499335,
+      "mean_ms": 621.4630106999891,
+      "sustained_fps": 1.6091030457876427
+    },
+    "unet_pytorch": {
+      "warmup": 10,
+      "timed_frames": 100,
+      "p50_ms": 1087.3557229999733,
+      "p95_ms": 1201.773709699961,
+      "p99_ms": 1271.8149050299019,
+      "mean_ms": 1090.3200009699947,
+      "sustained_fps": 0.9171610466943487
+    }
+  },
+  "val_replay": {
+    "frames": 13412,
+    "events_true": 26,
+    "events_caught": 18,
+    "event_recall": 0.6923076923076923,
+    "event_precision": 0.8571428571428571,
+    "false_events": 3,
+    "false_events_per_hour": 24.15747092156278,
+    "frame_recall": 0.5086705202312138,
+    "frame_fpr": 7.553440592189743e-05,
+    "frames_flagged": 89,
+    "pipeline_ms_p50": 98.24308849999852,
+    "pipeline_ms_p95": 124.63217989999293,
+    "pipeline_ms_p99": 183.01665071992113,
+    "pipeline_ms_max": 980.7361119999314,
+    "unet_ms_p50_on_flagged": 669.925368000122,
+    "note": "pipeline time per frame excludes JPEG decode; frames in order per sequence"
+  },
+  "environment": {
+    "utc": "2026-12-18T23:55:48.263859+00:00",
+    "python": "3.13.18",
+    "platform": "Linux-6.18.55+-x86_64-with-glibc2.39",
+    "git_sha": "25b40ac3f8834865f7885ee38ec219eb3b9adeee",
+    "packages": {
+      "numpy": "2.1.3",
+      "opencv-python-headless": "4.14.0.94",
+      "torch": "2.11.0+cpu",
+      "torchvision": "0.26.0+cpu",
+      "ultralytics": "8.4.248",
+      "onnxruntime": "1.32.0"
+    },
+    "cuda": null
+  }
+}

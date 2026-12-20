@@ -1,0 +1,3 @@
+model,status,frames,frame_auroc,frame_auprc,aupro_5,aupro_30,event_recall,event_precision,event_f1,false_events_per_minute,events_predicted,events_true,events_matched,temporal_only,eligible,score,gates_passed,gate_event_recall,gate_aupro_5,gate_event_precision,gate_false_events_per_min,rank
+padim,ok,13412,0.8495075200395399,0.34490401445994096,0.6214185901575001,0.8227245127417702,0.11538461538461539,0.0009140767824497258,0.0018137847642079805,440.06859528780194,3282,26,3,False,True,0.23276223855758613,False,False,False,False,False,1
+

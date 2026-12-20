@@ -1,0 +1,6 @@
+model: efficient_ad
+model_size: small
+input_size: [256, 256]
+max_steps: 10000   # GPU budget
+batch_size: 1
+max_train_frames: 10000   # stratified normals; 20k steps at batch 1 see ~2 epochs

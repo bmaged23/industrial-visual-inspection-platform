@@ -15,7 +15,7 @@ import pandas as pd
 import yaml
 
 from visioninspect.data.archive import open_archive
-from visioninspect.localization import regions_from_mask
+from visioninspect.postprocessing.localization import regions_from_mask
 
 
 def main() -> None:

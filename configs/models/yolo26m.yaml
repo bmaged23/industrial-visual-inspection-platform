@@ -1,0 +1,8 @@
+model: yolo26m
+weights: yolo26m.pt   # Ultralytics pretrained YOLO26 detector (same recipe as yolov8n)
+imgsz: 640
+epochs: 30   # GPU budget; spec default 50
+patience: 8   # GPU budget; spec default 10
+batch_size: 16
+select_metric: box_map50  # Ultralytics native validation
+max_train_frames: 12000   # all defect frames + seeded background subset (GPU budget)
