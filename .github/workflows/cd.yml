@@ -96,7 +96,9 @@ jobs:
             type=raw,value=${{ matrix.variant }},suffix=,enable=${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
           labels: |
             org.opencontainers.image.title=visioninspect
-            ai.visioninspect.models=yolov8n+unet (release ${{ env.MODEL_RELEASE }})
+            org.opencontainers.image.description=Real-time fabric defect inspection: YOLOv8n screens every frame, U-Net outlines flagged frames, an event tracker raises alarms. Both ONNX models inside (${{ matrix.variant }}). POST /inspect on :8000.
+            org.opencontainers.image.documentation=${{ github.server_url }}/${{ github.repository }}/blob/main/deploy/README.md
+            ai.visioninspect.model_release=${{ env.MODEL_RELEASE }}
       - name: Build
         env:
           LABELS: ${{ steps.meta.outputs.labels }}
@@ -104,6 +106,7 @@ jobs:
           args=()
           while IFS= read -r l; do [ -n "$l" ] && args+=(--label "$l"); done <<< "$LABELS"
           docker build -f deploy/Dockerfile.deploy "${args[@]}" \
+            --build-arg VERSION="${{ steps.meta.outputs.version }}" --build-arg REVISION="${{ github.sha }}" \
             --build-arg ORT="${{ matrix.ort }}" --build-arg PROVIDERS="${{ matrix.providers }}" \
             -t visioninspect:${{ matrix.variant }} .
           docker images visioninspect
