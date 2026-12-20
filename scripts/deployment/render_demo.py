@@ -8,12 +8,13 @@ ground-truth defects and the alarms, so a viewer can see where they are in the r
 
 Writes an H.264 MP4 at the camera's 30 fps and a looping GIF of the first --gif-seconds at
 --gif-fps (frames are subsampled, playback stays real time). Moving fabric texture defeats GIF
-compression (5 fps at 480 px would be 173 MB for the 7.4-minute split), so the GIF is 360 px
-wide, 32 colours and recompressed with gifsicle --lossy to stay well under GitHub's 100 MB.
+compression (5 fps at 480 px would be 173 MB for the 7.4-minute split), so the GIF is the MP4
+scaled to 640 px, 32 colours, recompressed with gifsicle --lossy: 5 minutes at 10 fps is about
+44 MB, under GitHub's 100 MB file limit.
 
   python scripts/deployment/render_demo.py --yolo artifacts/deploy/yolov8n.onnx \
       --unet artifacts/deploy/unet.onnx --data TSfabrics.zip --manifest data/manifest.parquet \
-      --mp4 reports/deploy/video/demo_test_split.mp4 --gif docs/assets/demo.gif
+      --mp4 reports/deploy/video/demo_replay.mp4 --gif docs/assets/demo.gif
 """
 
 import argparse
@@ -40,14 +41,21 @@ from visioninspect.utils import say
 TIMELINE_H = 30
 
 
-def split_frames(manifest: str, split_file: str, split: str) -> pd.DataFrame:
-    """Frames of one split. Accepts a manifest with a ``split`` column or a bare index."""
+def split_frames(
+    manifest: str, split_file: str, split: str, sequences: list[str] | None = None
+) -> pd.DataFrame:
+    """Frames of one split, or of the given sequences in the given order (any split).
+    Accepts a manifest with a ``split`` column or a bare index."""
     df = pd.read_parquet(manifest)
     if "split" not in df.columns:
         groups = yaml.safe_load(Path(split_file).read_text())["groups"]
         df["split"] = df["group_id"].map({g: s for s, gs in groups.items() for g in gs})
     if "cleaned" not in df.columns:
         df = relabel_conflicts(df)
+    if sequences:
+        order = {s: i for i, s in enumerate(sequences)}
+        df = df[df["sequence_id"].isin(order)]
+        return df.assign(_r=df["sequence_id"].map(order)).sort_values(["_r", "frame_index"])
     df = df[df["split"] == split]
     # Sequences with defects first, so the demo opens on the interesting part.
     rank = df.groupby("sequence_id")["binary_label"].sum().rank(ascending=False, method="first")
@@ -104,20 +112,33 @@ def main(argv=None):
     ap.add_argument("--manifest", required=True)
     ap.add_argument("--split-file", default="configs/split.yaml")
     ap.add_argument("--split", default="test")
+    ap.add_argument(
+        "--sequences",
+        help="comma-separated sequences to replay in this order, from any split, instead of "
+        "--split (e.g. the most defect-dense held-out recordings first)",
+    )
     ap.add_argument("--deploy", default="configs/deploy.yaml")
     ap.add_argument("--mp4", required=True)
     ap.add_argument("--gif")
     ap.add_argument("--scale", type=float, default=0.5, help="MP4 scale of the 1600 px frame")
     ap.add_argument("--gif-fps", type=float, default=10)
-    ap.add_argument("--gif-width", type=int, default=360)
+    ap.add_argument(
+        "--gif-layout",
+        choices=["video", "panel"],
+        default="video",
+        help="video: the MP4 itself (raw | overlay); panel: annotated panel only",
+    )
+    ap.add_argument("--gif-width", type=int, default=640)
     ap.add_argument("--gif-colors", type=int, default=32)
-    ap.add_argument("--gif-lossy", type=int, default=80, help="gifsicle --lossy level, 0: off")
+    ap.add_argument("--gif-lossy", type=int, default=120, help="gifsicle --lossy level, 0: off")
     ap.add_argument("--gif-seconds", type=float, default=300, help="GIF length in seconds")
     ap.add_argument("--threads", type=int)
     ap.add_argument("--limit", type=int, help="first N frames only (smoke test)")
     a = ap.parse_args(argv)
 
-    df = split_frames(a.manifest, a.split_file, a.split)
+    seqs = a.sequences.split(",") if a.sequences else None
+    df = split_frames(a.manifest, a.split_file, a.split, seqs)
+    split_of = dict(zip(df["sequence_id"], df["split"], strict=False))
     if a.limit:
         df = df.head(a.limit)
     store = FrameStore(a.data)
@@ -145,10 +166,11 @@ def main(argv=None):
     for k, ((seq, fi), (_, r)) in enumerate(zip(order, df.iterrows(), strict=True)):
         img, defect, _ = store.sample(r)
         info, on = replay.per_frame[seq, fi], (seq, fi) in alarm
-        full = inspection_frame(img, info, defect, on, seq, fi)
+        label = f"{split_of[seq]} {seq}" if seqs else seq
+        full = inspection_frame(img, info, defect, on, label, fi)
         clock = f"{mmss(k)} / {mmss(len(order))}"
-        if a.gif and k < gif_frames and k % gif_step == 0:  # lossless source for the GIF
-            small = compact_frame(full, info, on, seq, fi)
+        if a.gif_layout == "panel" and k < gif_frames and k % gif_step == 0:
+            small = compact_frame(full, info, on, label, fi)
             small = np.vstack(
                 [small, timeline(small.shape[1], len(order), k, gt_marks, alarm_marks, clock)]
             )
@@ -177,7 +199,8 @@ def main(argv=None):
         check=True,
     )
     out = {
-        "split": a.split,
+        "split": a.split if not seqs else "mixed",
+        "sequences": {s: split_of[s] for s in dict.fromkeys(df["sequence_id"])},
         "frames": len(order),
         "minutes": round(len(order) / FPS / 60, 2),
         "events_true": score["events_true"],
@@ -187,15 +210,20 @@ def main(argv=None):
     }
     if a.gif:
         gif = Path(a.gif)
-        src = ["-framerate", str(FPS / gif_step), "-i", str(gif_dir / "%06d.png")]
+        if a.gif_layout == "panel":
+            src = ["-framerate", str(FPS / gif_step), "-i", str(gif_dir / "%06d.png")]
+            vf = "null"
+        else:  # the MP4 itself, subsampled and scaled
+            src = ["-t", str(a.gif_seconds), "-i", str(mp4)]
+            vf = f"fps={FPS / gif_step},scale={a.gif_width}:-1:flags=lanczos"
         pal = tmp.with_name("palette.png")
         subprocess.run(
-            [*run, *src, "-vf", f"palettegen=max_colors={a.gif_colors}:stats_mode=diff", pal],
+            [*run, *src, "-vf", f"{vf},palettegen=max_colors={a.gif_colors}:stats_mode=diff", pal],
             check=True,
         )
         subprocess.run(
             [*run, *src, "-i", pal, "-lavfi"]
-            + ["paletteuse=dither=none:diff_mode=rectangle", "-loop", "0", gif],
+            + [f"{vf}[x];[x][1:v]paletteuse=dither=none:diff_mode=rectangle", "-loop", "0", gif],
             check=True,
         )
         if a.gif_lossy and shutil.which("gifsicle"):  # LZW-lossy recompression, ~3x smaller

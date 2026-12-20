@@ -17,13 +17,15 @@ textile footage.**
 ![Data](https://img.shields.io/badge/models%20%26%20data-CC%20BY%204.0-lightgrey)
 
 <p align="center">
-  <img src="docs/assets/demo.gif" width="480" alt="Five minutes of the sealed test split replayed through the deployed pipeline: YOLOv8n boxes, U-Net outlines, ground truth in magenta, red bar while an alarm is confirmed, timeline of defects and alarms">
-  <br><sub><b>Five minutes of the sealed test split, in camera order, nothing repeated.</b>
-  Both defect recordings, then dark lighting; 10 fps at real-time speed. YOLOv8n box (yellow),
-  U-Net outline (severity colour), ground truth (magenta), red bar while the tracker confirms
-  an alarm; the timeline marks ground-truth defects and alarms. All 7.4 minutes at 30 fps, raw
-  camera view beside the overlay:
-  <a href="docs/assets/demo_test_split.mp4">demo_test_split.mp4</a> (18.5 MB).</sub>
+  <img src="docs/assets/demo.gif" width="800" alt="Five minutes of held-out footage (a defect-dense validation recording, then the sealed test split) replayed through the deployed pipeline: YOLOv8n boxes, U-Net outlines, ground truth in magenta, red bar while an alarm is confirmed, timeline of defects and alarms">
+  <br><sub><b>Five minutes of held-out footage, in camera order, nothing repeated, at 10 fps in real time.</b>
+  It opens on the most defect-dense recording the models never trained on (validation
+  T1_S174_I108_1: 24 defects in 20 s, 18 caught; validation was used to pick the threshold),
+  then plays the sealed test split from its first recording. Left: camera frame. Right:
+  YOLOv8n box (yellow), U-Net outline (severity colour), ground truth (magenta); the bar turns
+  red while the tracker confirms an alarm, and the timeline marks ground-truth defects and
+  alarms. Headline numbers below come from the full test run, not from this clip. All
+  7.8 minutes at 30 fps: <a href="docs/assets/demo_replay.mp4">demo_replay.mp4</a>.</sub>
 </p>
 
 </div>

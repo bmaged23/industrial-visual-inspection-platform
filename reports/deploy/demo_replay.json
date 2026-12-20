@@ -1,0 +1,29 @@
+{
+  "split": "mixed",
+  "sequences": {
+    "T1_S174_I108_1": "val",
+    "T1_S478_I118_1": "test",
+    "T1_S478_I118_2": "test",
+    "T1_S164_I36_1": "test",
+    "T1_S179_I35_1": "test",
+    "T2_S262_I45_1": "test",
+    "T2_S303_I44_1": "test"
+  },
+  "frames": 14016,
+  "minutes": 7.79,
+  "events_true": 44,
+  "events_caught": 30,
+  "false_events": 7,
+  "mp4": {
+    "file": "demo_replay.mp4",
+    "mb": 21.5
+  },
+  "gif": {
+    "file": "demo.gif",
+    "seconds": 300,
+    "fps": 10.0,
+    "width": 640,
+    "mb": 46.8
+  },
+  "note": "Demo footage, not a benchmark: one validation recording, then the whole sealed test split. Rendered by scripts/deployment/render_demo.py --sequences ...; files in docs/assets/"
+}
