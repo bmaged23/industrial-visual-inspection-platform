@@ -44,7 +44,7 @@ confirm on the first frame; others need 3 hits in 10 frames.)
 
 Every tag passed CI first: lint, 77 tests, the model regression gate on a fixed validation
 clip, then a smoke test of this image with the real models and a Trivy scan (no fixable
-CRITICAL CVE). See [`.github/workflows/cd.yml`](../.github/workflows/cd.yml).
+CRITICAL CVE). See [`.github/workflows/cd.yml`](https://github.com/bmaged23/industrial-visual-inspection-platform/blob/main/.github/workflows/cd.yml).
 
 ## What it does, measured
 
@@ -58,7 +58,7 @@ CRITICAL CVE). See [`.github/workflows/cd.yml`](../.github/workflows/cd.yml).
 | CPU (laptop) | YOLOv8n 46.9 ms, U-Net 254 ms |
 
 Limits (rare defect types, dropped stitches on test) are in the
-[model card](../docs/model_card.md).
+[model card](https://github.com/bmaged23/industrial-visual-inspection-platform/blob/main/docs/model_card.md).
 
 ## Endpoints
 
