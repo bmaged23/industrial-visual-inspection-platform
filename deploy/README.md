@@ -1,14 +1,16 @@
 # VisionInspect: real-time fabric defect inspection
 
-<p align="center">
-  <a href="https://github.com/bmaged23/industrial-visual-inspection-platform/actions/workflows/cd.yml"><img src="https://github.com/bmaged23/industrial-visual-inspection-platform/actions/workflows/cd.yml/badge.svg" alt="CD"></a>
-  <a href="https://github.com/bmaged23/industrial-visual-inspection-platform"><img src="https://img.shields.io/badge/source-GitHub-181717?logo=github" alt="GitHub repository"></a>
-  <a href="https://huggingface.co/bola23/visioninspect-fabric-defects"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20models-bola23%2Fvisioninspect--fabric--defects-FFD21E" alt="Hugging Face models"></a>
-  <a href="https://github.com/bmaged23/industrial-visual-inspection-platform/blob/main/deploy/Dockerfile.deploy"><img src="https://img.shields.io/badge/ONNX%20Runtime-CPU%20%7C%20CUDA%2012-005CED" alt="ONNX Runtime CPU or CUDA 12"></a>
-  <a href="https://github.com/bmaged23/industrial-visual-inspection-platform/blob/main/LICENSE"><img src="https://img.shields.io/badge/code-MIT-green" alt="MIT license"></a>
-</p>
+| [![CD](https://github.com/bmaged23/industrial-visual-inspection-platform/actions/workflows/cd.yml/badge.svg)](https://github.com/bmaged23/industrial-visual-inspection-platform/actions/workflows/cd.yml) | [![GitHub repository](https://img.shields.io/badge/source-GitHub-181717?logo=github)](https://github.com/bmaged23/industrial-visual-inspection-platform) | [![Hugging Face models](https://img.shields.io/badge/%F0%9F%A4%97%20models-bola23%2Fvisioninspect--fabric--defects-FFD21E)](https://huggingface.co/bola23/visioninspect-fabric-defects) | [![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-CPU%20%7C%20CUDA%2012-005CED)](https://github.com/bmaged23/industrial-visual-inspection-platform/blob/main/deploy/Dockerfile.deploy) | [![MIT license](https://img.shields.io/badge/code-MIT-green)](https://github.com/bmaged23/industrial-visual-inspection-platform/blob/main/LICENSE) |
+|:---:|:---:|:---:|:---:|:---:|
 
-<p align="center"><b><a href="https://github.com/bmaged23/industrial-visual-inspection-platform">github.com/bmaged23/industrial-visual-inspection-platform</a></b></p>
+**Source code:** [github.com/bmaged23/industrial-visual-inspection-platform](https://github.com/bmaged23/industrial-visual-inspection-platform)
+
+**Two images in this repository.** Pick one in the *Tag* menu above, or pull it directly:
+
+| Image | Pull | Size |
+|---|---|---|
+| CPU | `docker pull bmaged23/visioninspect:cpu` | about 300 MB |
+| NVIDIA GPU | `docker pull bmaged23/visioninspect:gpu` | about 2.2 GB |
 
 One container that inspects textile footage frame by frame. **YOLOv8n** screens every frame,
 **U-Net** outlines the defect on flagged frames, and an **event tracker** turns hits into alarms.
