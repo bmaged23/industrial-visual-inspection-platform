@@ -1,7 +1,6 @@
 # VisionInspect: real-time fabric defect inspection
 
-| [![CD](https://github.com/bmaged23/industrial-visual-inspection-platform/actions/workflows/cd.yml/badge.svg)](https://github.com/bmaged23/industrial-visual-inspection-platform/actions/workflows/cd.yml) | [![GitHub repository](https://img.shields.io/badge/source-GitHub-181717?logo=github)](https://github.com/bmaged23/industrial-visual-inspection-platform) | [![Hugging Face models](https://img.shields.io/badge/%F0%9F%A4%97%20models-bola23%2Fvisioninspect--fabric--defects-FFD21E)](https://huggingface.co/bola23/visioninspect-fabric-defects) | [![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-CPU%20%7C%20CUDA%2012-005CED)](https://github.com/bmaged23/industrial-visual-inspection-platform/blob/main/deploy/Dockerfile.deploy) | [![MIT license](https://img.shields.io/badge/code-MIT-green)](https://github.com/bmaged23/industrial-visual-inspection-platform/blob/main/LICENSE) |
-|:---:|:---:|:---:|:---:|:---:|
+[![CI/CD, source on GitHub, models on Hugging Face, ONNX Runtime CPU or CUDA 12, docker cpu and gpu, MIT](https://github.com/bmaged23/industrial-visual-inspection-platform/raw/main/docs/assets/dockerhub_badges.svg)](https://github.com/bmaged23/industrial-visual-inspection-platform)
 
 **Source code:** [github.com/bmaged23/industrial-visual-inspection-platform](https://github.com/bmaged23/industrial-visual-inspection-platform)
 
