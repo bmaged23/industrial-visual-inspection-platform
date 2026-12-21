@@ -162,10 +162,10 @@ Both ONNX models and the frozen setting are baked into one self-contained image:
 no downloads at start, no PyTorch. There are two images, CPU and GPU. Each is published to two
 registries, Docker Hub and GitHub (GHCR), as identical copies: pull from whichever you prefer.
 
-| Image | Docker Hub | GitHub Container Registry | Size |
+| Image | [Docker Hub](https://hub.docker.com/r/bmaged23/visioninspect) | [GitHub Container Registry](https://github.com/bmaged23/industrial-visual-inspection-platform/pkgs/container/visioninspect) | Size |
 |---|---|---|---|
-| CPU | [`bmaged23/visioninspect:cpu`](https://hub.docker.com/r/bmaged23/visioninspect/tags?name=cpu) | [`ghcr.io/bmaged23/visioninspect:cpu`](https://github.com/bmaged23/industrial-visual-inspection-platform/pkgs/container/visioninspect) | about 300 MB |
-| NVIDIA GPU (CUDA 12, driver 525+) | [`bmaged23/visioninspect:gpu`](https://hub.docker.com/r/bmaged23/visioninspect/tags?name=gpu) | [`ghcr.io/bmaged23/visioninspect:gpu`](https://github.com/bmaged23/industrial-visual-inspection-platform/pkgs/container/visioninspect) | about 2.2 GB |
+| CPU | `bmaged23/visioninspect:cpu` | `ghcr.io/bmaged23/visioninspect:cpu` | about 300 MB |
+| NVIDIA GPU (CUDA 12, driver 525+) | `bmaged23/visioninspect:gpu` | `ghcr.io/bmaged23/visioninspect:gpu` | about 2.2 GB |
 
 ```bash
 docker run --rm -p 8000:8000 bmaged23/visioninspect:cpu
