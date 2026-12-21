@@ -163,8 +163,8 @@ no downloads at start, no PyTorch. The same tags are on Docker Hub and GHCR.
 
 | Image | Docker Hub | GitHub Container Registry | Size |
 |---|---|---|---|
-| CPU | [`bmaged23/visioninspect:cpu`](https://hub.docker.com/r/bmaged23/visioninspect) | `ghcr.io/bmaged23/visioninspect:cpu` | about 300 MB |
-| NVIDIA GPU (CUDA 12, driver 525+) | [`bmaged23/visioninspect:gpu`](https://hub.docker.com/r/bmaged23/visioninspect) | `ghcr.io/bmaged23/visioninspect:gpu` | about 2.2 GB |
+| CPU | [`bmaged23/visioninspect:cpu`](https://hub.docker.com/r/bmaged23/visioninspect/tags?name=cpu) | [`ghcr.io/bmaged23/visioninspect:cpu`](https://github.com/bmaged23/industrial-visual-inspection-platform/pkgs/container/visioninspect) | about 300 MB |
+| NVIDIA GPU (CUDA 12, driver 525+) | [`bmaged23/visioninspect:gpu`](https://hub.docker.com/r/bmaged23/visioninspect/tags?name=gpu) | [`ghcr.io/bmaged23/visioninspect:gpu`](https://github.com/bmaged23/industrial-visual-inspection-platform/pkgs/container/visioninspect) | about 2.2 GB |
 
 ```bash
 docker run --rm -p 8000:8000 bmaged23/visioninspect:cpu
