@@ -4,12 +4,12 @@
 
 **Source code:** [github.com/bmaged23/industrial-visual-inspection-platform](https://github.com/bmaged23/industrial-visual-inspection-platform)
 
-**Two images in this repository.** Pick one in the *Tag* menu above, or pull it directly:
+**Two images in this repository.** Pick one in the *Tag* menu above, or pull it with `docker pull <name>`:
 
-| Image | Pull | Size |
-|---|---|---|
-| CPU | `docker pull bmaged23/visioninspect:cpu` | about 300 MB |
-| NVIDIA GPU | `docker pull bmaged23/visioninspect:gpu` | about 2.2 GB |
+| Image | Docker Hub | Same image on GitHub (GHCR) | Size |
+|---|---|---|---|
+| CPU | [`bmaged23/visioninspect:cpu`](https://hub.docker.com/r/bmaged23/visioninspect/tags?name=cpu) | [`ghcr.io/bmaged23/visioninspect:cpu`](https://github.com/bmaged23/industrial-visual-inspection-platform/pkgs/container/visioninspect) | about 300 MB |
+| NVIDIA GPU | [`bmaged23/visioninspect:gpu`](https://hub.docker.com/r/bmaged23/visioninspect/tags?name=gpu) | [`ghcr.io/bmaged23/visioninspect:gpu`](https://github.com/bmaged23/industrial-visual-inspection-platform/pkgs/container/visioninspect) | about 2.2 GB |
 
 One container that inspects textile footage frame by frame. **YOLOv8n** screens every frame,
 **U-Net** outlines the defect on flagged frames, and an **event tracker** turns hits into alarms.
