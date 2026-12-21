@@ -159,7 +159,8 @@ result with [`configs/regression_baseline.json`](configs/regression_baseline.jso
 ## Docker
 
 Both ONNX models and the frozen setting are baked into one self-contained image: no volumes,
-no downloads at start, no PyTorch. The same tags are on Docker Hub and GHCR.
+no downloads at start, no PyTorch. There are two images, CPU and GPU. Each is published to two
+registries, Docker Hub and GitHub (GHCR), as identical copies: pull from whichever you prefer.
 
 | Image | Docker Hub | GitHub Container Registry | Size |
 |---|---|---|---|
