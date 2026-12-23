@@ -1,0 +1,64 @@
+{
+  "val_hours": 0.12418518518518519,
+  "events": 26,
+  "event_types": {
+    "dropped_stitch": 10,
+    "hole": 10,
+    "color_deviation": 4,
+    "oil_stain": 1,
+    "distortion": 1
+  },
+  "yolo_deployed": {
+    "threshold": 0.6,
+    "hits": 3,
+    "window": 10,
+    "gap": 10,
+    "px": 200,
+    "events_caught": 18,
+    "false_events": 3,
+    "false_per_hour": 24.15747092156278,
+    "missed": [
+      {
+        "event": "T1_S164_I192_1:4",
+        "type": "oil_stain",
+        "frames": 10
+      },
+      {
+        "event": "T1_S164_I193_1:89",
+        "type": "distortion",
+        "frames": 10
+      },
+      {
+        "event": "T1_S174_I108_1:38",
+        "type": "color_deviation",
+        "frames": 7
+      },
+      {
+        "event": "T1_S174_I108_1:104",
+        "type": "color_deviation",
+        "frames": 7
+      },
+      {
+        "event": "T1_S174_I108_1:288",
+        "type": "color_deviation",
+        "frames": 7
+      },
+      {
+        "event": "T1_S174_I108_1:332",
+        "type": "dropped_stitch",
+        "frames": 6
+      },
+      {
+        "event": "T1_S174_I108_1:450",
+        "type": "dropped_stitch",
+        "frames": 6
+      },
+      {
+        "event": "T1_S174_I108_1:472",
+        "type": "color_deviation",
+        "frames": 7
+      }
+    ]
+  },
+  "padim_matching": "time overlap (no boxes saved for PaDiM)"
+}
