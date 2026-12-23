@@ -28,63 +28,83 @@ def _low_freq(rng, shape, scale: int = 40) -> np.ndarray:
     return cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC).clip(0, 1)
 
 
+def _line_mask(h, w, x0, y0, x1, y1, width, wobble, rng):
+    """Anti-aliased polyline from (x0, y0) to (x1, y1), width in px, gentle wobble."""
+    n = 40
+    t = np.linspace(0, 1, n)
+    xs, ys = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+    nx, ny = -(y1 - y0), x1 - x0
+    norm = np.hypot(nx, ny) or 1.0
+    off = wobble * np.sin(t * rng.uniform(2, 6) + rng.uniform(0, 6.3))
+    pts = np.stack([xs + off * nx / norm, ys + off * ny / norm], 1)
+    m = np.zeros((h * 4, w * 4), np.uint8)  # 4x supersampled, then averaged down
+    cv2.polylines(m, [np.round(pts * 4).astype(np.int32)], False, 255, max(1, int(width * 4)))
+    return cv2.resize(m, (w, h), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+
+
 def color_deviation(img, rng):
-    """One or two dark horizontal bands (grey-level deviation across the fabric width)."""
+    """One or two thin, sharp, dark near-horizontal lines across most of the width, slightly
+    slanted (as in the real validation examples, which are 3 to 6 px dark streaks)."""
     h, w = img.shape
     alpha = np.zeros((h, w), np.float32)
     for _ in range(int(rng.integers(1, 3))):
-        cy, bh = int(rng.integers(20, h - 20)), int(rng.integers(5, 30))
-        x0 = int(rng.integers(0, w // 3)) if rng.random() < 0.5 else 0
-        x1 = w - (int(rng.integers(0, w // 3)) if rng.random() < 0.5 else 0)
-        band = np.zeros((h, w), np.float32)
-        band[max(0, cy - bh // 2) : cy + bh // 2 + 1, x0:x1] = 1
-        band = _soft(band, max(1.5, bh / 4)) * (0.6 + 0.4 * _low_freq(rng, (h, w), 80))
-        alpha = np.maximum(alpha, band * rng.uniform(0.12, 0.35))
+        y = rng.uniform(5, h - 5)
+        slope = rng.uniform(-0.04, 0.04) * w
+        x0 = rng.uniform(0, w * 0.3) if rng.random() < 0.5 else 0.0
+        x1 = w - (rng.uniform(0, w * 0.3) if rng.random() < 0.5 else 0.0)
+        line = _line_mask(h, w, x0, y, x1, y + slope, rng.uniform(2, 6), 1.5, rng)
+        line *= 0.75 + 0.25 * _low_freq(rng, (h, w), 60)
+        alpha = np.maximum(alpha, line * rng.uniform(0.3, 0.6))
     return alpha, None
 
 
 def dropped_stitch(img, rng):
-    """A thin vertical line along the knit direction, slightly wavy, darker or brighter."""
+    """A dark vertical line along the knit direction, 2 to 5 px wide, usually the full frame
+    height, slightly slanted and wavy (real dropped stitches look like this)."""
     h, w = img.shape
-    x, width = rng.uniform(30, w - 30), rng.uniform(1.5, 4.5)
-    y0 = int(rng.integers(0, h // 2)) if rng.random() < 0.5 else 0
-    y1 = h - (int(rng.integers(0, h // 2)) if rng.random() < 0.5 else 0)
-    ys = np.arange(h, dtype=np.float32)
-    xs = x + rng.uniform(1, 4) * np.sin(ys / rng.uniform(40, 120) + rng.uniform(0, 6.3))
-    line = np.zeros((h, w), np.float32)
-    for y in range(y0, y1):
-        a, b = int(xs[y] - width / 2), int(np.ceil(xs[y] + width / 2))
-        line[y, max(0, a) : min(w, b)] = 1
-    line = _soft(line, 0.8)
-    strength = rng.uniform(0.15, 0.4) * (1 if rng.random() < 0.7 else -0.6)  # mostly darker
-    return line * strength, None
+    x = rng.uniform(20, w - 20)
+    y0 = 0.0 if rng.random() < 0.8 else rng.uniform(0, h / 2)
+    y1 = float(h) if rng.random() < 0.8 else rng.uniform(h / 2, h)
+    line = _line_mask(h, w, x, y0, x + rng.uniform(-12, 12), y1, rng.uniform(2, 5), 2.0, rng)
+    line *= 0.7 + 0.3 * _low_freq(rng, (h, w), 30)
+    return line * rng.uniform(0.25, 0.5), None
 
 
 def oil_stain(img, rng):
-    """Irregular soft dark blob: a union of a few ellipses, blurred, texture kept."""
+    """A soft dark vertical streak that tapers (wide at one end), running along the fabric,
+    as in the real examples: 10 to 45 px wide, most of the frame height."""
     h, w = img.shape
-    cx, cy, r = rng.uniform(60, w - 60), rng.uniform(60, h - 60), rng.uniform(15, 60)
-    blob = np.zeros((h, w), np.uint8)
-    for _ in range(int(rng.integers(3, 7))):
-        c = (int(cx + rng.normal(0, r / 2)), int(cy + rng.normal(0, r / 2)))
-        axes = (int(rng.uniform(0.4, 1) * r), int(rng.uniform(0.4, 1) * r))
-        cv2.ellipse(blob, c, axes, rng.uniform(0, 180), 0, 360, 1, -1)
-    alpha = _soft(blob, r / 6) * (0.7 + 0.3 * _low_freq(rng, (h, w), 20))
-    return alpha * rng.uniform(0.15, 0.4), None
+    x = rng.uniform(30, w - 30)
+    wide, narrow = rng.uniform(15, 45), rng.uniform(3, 12)
+    if rng.random() < 0.5:
+        wide, narrow = narrow, wide
+    y0 = 0 if rng.random() < 0.7 else int(rng.uniform(0, h / 3))
+    y1 = h if rng.random() < 0.7 else int(rng.uniform(2 * h / 3, h))
+    drift = rng.uniform(-15, 15)
+    m = np.zeros((h, w), np.float32)
+    for y in range(y0, y1):
+        t = (y - y0) / max(1, y1 - y0 - 1)
+        cx, half = x + drift * t, (narrow + (wide - narrow) * t) / 2
+        m[y, max(0, int(cx - half)) : min(w, int(cx + half) + 1)] = 1
+    alpha = _soft(m, 4.0) * (0.75 + 0.25 * _low_freq(rng, (h, w), 25))
+    return alpha * rng.uniform(0.15, 0.35), None
 
 
 def distortion(img, rng):
-    """Local warp of the knit (a pulled area): smooth displacement inside a disc."""
+    """A small pulled area of the knit: a short (25 to 70 px by 8 to 25 px) local warp with
+    slight darkening, like the small kinks in the real examples."""
     h, w = img.shape
-    cx, cy, r = rng.uniform(80, w - 80), rng.uniform(80, h - 80), rng.uniform(30, 90)
+    cx, cy = rng.uniform(40, w - 40), rng.uniform(20, h - 20)
+    ax, ay = rng.uniform(12, 35), rng.uniform(4, 12)
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    d = np.exp(-(((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * (r / 2) ** 2)))
-    amp = rng.uniform(4, 12)
-    ang = rng.uniform(0, 2 * np.pi)
-    dx, dy = amp * d * np.cos(ang), amp * d * np.sin(ang)
+    d = np.exp(-(((xx - cx) / ax) ** 2 + ((yy - cy) / ay) ** 2))
+    amp = rng.uniform(3, 7)
+    dx = amp * d * np.sin((xx - cx) / ax * np.pi)
+    dy = amp * d * rng.choice([-1.0, 1.0])
     mx, my = (xx + dx).astype(np.float32), (yy + dy).astype(np.float32)
     warped = cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-    return None, (warped, np.hypot(dx, dy) > 1.0)
+    warped = np.clip(warped.astype(np.float32) * (1 - 0.25 * d), 0, 255).astype(np.uint8)
+    return None, (warped, d > 0.2)
 
 
 GENERATORS = {
