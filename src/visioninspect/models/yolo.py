@@ -37,18 +37,44 @@ def subsample_train(manifest: pd.DataFrame, n: int | None, seed: int = 42) -> pd
     return pd.concat([manifest[manifest["split"] != "train"], pos, keep_neg])
 
 
+def degrade(img: np.ndarray, key: str, fraction: float, seed: int = 42) -> np.ndarray:
+    """Seeded offline augmentation for a training frame: with probability ``fraction`` (fixed
+    per frame name), either horizontal motion blur or Gaussian noise. Training only."""
+    rng = np.random.default_rng([seed, *key.encode()[-48:]])
+    if fraction <= 0 or rng.random() >= fraction:
+        return img
+    if rng.random() < 0.5:
+        k = int(rng.integers(5, 16))
+        kernel = np.zeros((k, k), np.float32)
+        kernel[k // 2, :] = 1.0 / k
+        return cv2.filter2D(img, -1, kernel)
+    noise = rng.normal(0, rng.uniform(5, 15), img.shape)
+    return np.clip(img.astype(np.float32) + noise, 0, 255).astype(np.uint8)
+
+
 def export_yolo(
-    manifest: pd.DataFrame, store: FrameStore, root: Path, splits=("train", "val")
+    manifest: pd.DataFrame,
+    store: FrameStore,
+    root: Path,
+    splits=("train", "val"),
+    degrade_fraction: float = 0.0,
+    seed: int = 42,
+    classes: list[str] | None = None,
 ) -> Path:
-    """Write images/<split>/*.png and labels/<split>/*.txt plus data.yaml. Test is excluded."""
+    """Write images/<split>/*.png and labels/<split>/*.txt plus data.yaml. Test is excluded.
+    ``degrade_fraction`` blurs or adds noise to that share of training frames (never val)."""
     for split in splits:
         (root / "images" / split).mkdir(parents=True, exist_ok=True)
         (root / "labels" / split).mkdir(parents=True, exist_ok=True)
         for _, row in manifest[manifest["split"] == split].iterrows():
             img, defect, _ = store.sample(row)
             name = row["image_path"].replace("/", "__").rsplit(".", 1)[0]
+            if split == "train" and degrade_fraction:
+                img = degrade(img, name, degrade_fraction, seed)
             cv2.imwrite(str(root / "images" / split / f"{name}.png"), img)
-            rows = yolo_labels(defect)
+            name_ = row.get("label_name")
+            cid = classes.index(name_) if classes and name_ in classes else 0
+            rows = yolo_labels(defect, cid)
             (root / "labels" / split / f"{name}.txt").write_text(
                 "".join(f"{c} {x:.6f} {y:.6f} {w:.6f} {h:.6f}\n" for c, x, y, w, h in rows)
             )
@@ -56,29 +82,39 @@ def export_yolo(
         "path": str(root.resolve()),
         "train": "images/train",
         "val": "images/val",
-        "names": {0: "defect"},
+        "names": dict(enumerate(classes)) if classes else {0: "defect"},
     }
     (root / "data.yaml").write_text(yaml.safe_dump(data))
     return root / "data.yaml"
 
 
-def image_scores(model, paths, imgsz: int, conf: float = 0.001, chunk: int = 256) -> np.ndarray:
-    """Max box confidence per image, predicted in chunks to keep host memory bounded."""
-    out = []
+def image_scores(
+    model, paths, imgsz: int, conf: float = 0.001, chunk: int = 256, with_class: bool = False
+):
+    """Max box confidence per image (and, with ``with_class``, the class of that box, -1 when
+    there is none), predicted in chunks to keep host memory bounded."""
+    out, cls = [], []
     paths = [str(p) for p in paths]
     for i in range(0, len(paths), chunk):
         for r in model.predict(paths[i : i + chunk], imgsz=imgsz, conf=conf, verbose=False):
-            c = r.boxes.conf.cpu().numpy() if r.boxes is not None and len(r.boxes) else []
-            out.append(float(np.max(c)) if len(c) else 0.0)
-    return np.array(out)
+            if r.boxes is not None and len(r.boxes):
+                c = r.boxes.conf.cpu().numpy()
+                k = int(np.argmax(c))
+                out.append(float(c[k]))
+                cls.append(int(r.boxes.cls.cpu().numpy()[k]))
+            else:
+                out.append(0.0)
+                cls.append(-1)
+    return (np.array(out), np.array(cls)) if with_class else np.array(out)
 
 
 YOLO_MODELS = ("yolov8n", "yolo26n", "yolo26s", "yolo26m", "yolo26l")
 
 
 def is_yolo(model: str) -> bool:
-    """Ultralytics detectors (box output, no pixel map)."""
-    return model in YOLO_MODELS
+    """Ultralytics detectors (box output, no pixel map), including recipe variants such as
+    yolov8n_r2 (configs/models/<name>.yaml)."""
+    return model.startswith("yolo")
 
 
 def train_yolo(
@@ -92,7 +128,14 @@ def train_yolo(
     # The exported frames are large; VI_SCRATCH keeps them out of saved notebook outputs.
     scratch = Path(os.environ.get("VI_SCRATCH", out)) / "yolo_data"
     train_manifest = subsample_train(manifest, cfg.get("max_train_frames"), cfg.get("seed", 42))
-    data_yaml = export_yolo(train_manifest, store, scratch)
+    data_yaml = export_yolo(
+        train_manifest,
+        store,
+        scratch,
+        degrade_fraction=cfg.get("degrade_fraction", 0.0),
+        seed=cfg.get("seed", 42),
+        classes=cfg.get("classes"),
+    )
     imgsz = 64 if smoke else cfg.get("imgsz", 640)
     last = out / "train" / "weights" / "last.pt"
     t0 = time.time()
@@ -124,7 +167,8 @@ def train_yolo(
             workers=0 if smoke else 4,
             plots=not smoke,
             verbose=False,
-            single_cls=True,
+            single_cls=not cfg.get("classes"),
+            **(cfg.get("augment") or {}),  # Ultralytics augmentation overrides; defaults if absent
         )
     wall = time.time() - t0
     summary = score_yolo(cfg, manifest, store, out, scratch, imgsz)
@@ -165,12 +209,38 @@ def score_yolo(cfg, manifest, store, out: Path, scratch: Path, imgsz: int, expor
         scratch / "images" / "val" / (p.replace("/", "__").rsplit(".", 1)[0] + ".png")
         for p in val["image_path"]
     ]
-    s = image_scores(YOLO(str(best)), paths, imgsz)
+    s, top = image_scores(YOLO(str(best)), paths, imgsz, with_class=True)
     y = val["binary_label"].to_numpy()
-    pd.DataFrame(
-        {"image_path": val["image_path"].to_numpy(), "label": y, "image_score": s}
-    ).to_parquet(out / "val_scores.parquet", index=False)
+    classes = cfg.get("classes")
+    df = pd.DataFrame({"image_path": val["image_path"].to_numpy(), "label": y, "image_score": s})
+    per_class = {}
+    if classes:
+        df["true_type"] = val["label_name"].to_numpy()
+        df["top_type"] = [classes[k] if k >= 0 else "" for k in top]
+        ap50 = dict(
+            zip(val_metrics.box.ap_class_index.tolist(), val_metrics.box.ap50.tolist(), strict=True)
+        )
+        ap = dict(
+            zip(val_metrics.box.ap_class_index.tolist(), val_metrics.box.ap.tolist(), strict=True)
+        )
+        for i, name in enumerate(classes):
+            d = df[(df["label"] == 1) & (df["true_type"] == name)]
+            per_class[name] = {
+                "val_defect_frames": len(d),
+                "box_map50": ap50.get(i),
+                "box_map50_95": ap.get(i),
+                # of this type's frames, share whose strongest box names this type
+                "type_named_right": float((d["top_type"] == name).mean()) if len(d) else None,
+                "frame_auroc_vs_normal": auroc(
+                    np.r_[np.ones(len(d)), np.zeros(int((df["label"] == 0).sum()))],
+                    np.r_[d["image_score"], df.loc[df["label"] == 0, "image_score"]],
+                )
+                if len(d)
+                else None,
+            }
+    df.to_parquet(out / "val_scores.parquet", index=False)
     return {
+        "per_class": per_class,
         "model": cfg.get("model", "yolov8n"),
         "best": str(best),
         "box_map50": float(val_metrics.box.map50),

@@ -65,7 +65,7 @@ def score(a, val, out):
     for k, (_, r) in enumerate(order.iterrows(), 1):
         img = store.sample(r)[0]
         rec = {"seq": r["sequence_id"], "fi": int(r["frame_index"]), "y": int(r["binary_label"])}
-        if a.model == "yolov8n":
+        if a.model.startswith("yolo"):
             s, _, boxes = backend(img)
             boxes = sorted((b for b in boxes if b[1] >= 0.01), key=lambda b: -b[1])[:20]
             rec["score"] = float(s)
@@ -119,7 +119,12 @@ def sweep(a, val):
     def load(spec):  # one file, or comma-separated shard files in shard order
         return [f for p in spec.split(",") for f in json.loads(Path(p).read_text())["frames"]]
 
-    y, u = load(a.yolo), load(a.unet)
+    y = load(a.yolo)
+    if a.unet:
+        u = load(a.unet)
+    else:  # YOLO-only sweep: U-Net never fires, so the yolo+unet rows equal yolo
+        empty = {str(t): [] for t in PIXEL_THRESHOLDS}
+        u = [{**{k: f[k] for k in ("seq", "fi", "y")}, "score": 0.0, "regions": empty} for f in y]
     want = [
         (r["sequence_id"], int(r["frame_index"]))
         for _, r in val.sort_values(["sequence_id", "frame_index"]).iterrows()
@@ -321,7 +326,7 @@ def main(argv=None):
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--phase", choices=["score", "sweep"], required=True)
-    ap.add_argument("--model", choices=["yolov8n", "unet"])
+    ap.add_argument("--model", help="yolov8n (or a YOLO recipe variant) or unet")
     ap.add_argument("--run")
     ap.add_argument("--data", required=True)
     ap.add_argument("--manifest", default="data/manifest.parquet")

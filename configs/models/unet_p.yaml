@@ -1,0 +1,13 @@
+# Pilot (2026-12-23): U-Net on the same small sample, 15 epochs, full 800x640 frames.
+model: unet
+input_size: [800, 640]
+pretrained: true
+epochs: 15
+patience: 100
+batch_size: 8
+lr: 1.0e-4
+weight_decay: 1.0e-4
+select_metric: val_aupro_5
+num_workers: 2
+max_train_frames: null
+max_val_frames: 3000

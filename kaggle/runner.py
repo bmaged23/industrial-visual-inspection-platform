@@ -1185,6 +1185,135 @@ def stage_thr_sweep():
     print_files([out / "tracker_picks.csv", out / "tracker_sweep.csv"])
 
 
+def pilot_manifest(src, dest, n_holes=400, n_normal=643, seed=SEED):
+    """Pilot train sample: every non-hole defect frame, a seeded share of hole frames and of
+    normal frames (cutline frames included at their natural rate). Val and test unchanged."""
+    import pandas as pd
+
+    m = pd.read_parquet(src)
+    tr = m[m["split"] == "train"]
+    pos = tr[tr["binary_label"] == 1]
+    keep = [
+        pos[pos["label_name"] != "hole"],
+        pos[pos["label_name"] == "hole"].sample(n_holes, random_state=seed),
+        tr[tr["binary_label"] == 0].sample(n_normal, random_state=seed),
+    ]
+    out = pd.concat([m[m["split"] != "train"], *keep])
+    out.to_parquet(dest, index=False)
+    log(f"pilot sample: {pd.concat(keep)['label_name'].value_counts().to_dict()}")
+
+
+def stage_recipe():
+    """GPU (T4 x2), or CPU with VI_DRY=1 as a plumbing check. VI_PLAN lists the jobs of each
+    GPU, GPUs separated by ';', jobs as model:config, e.g. 'yolov8n:yolov8n_p,unet:unet_p;
+    yolo26m:yolo26m_p'. Each job trains on the frozen split (VI_PILOT=1: the pilot sample),
+    then scores the whole validation split; the alarm/tracker sweep runs afterwards on CPU.
+    The test split is not touched here."""
+    import pandas as pd
+    import yaml
+
+    pip_install("ultralytics>=8.4")
+    dry = os.environ.get("VI_DRY") == "1"
+    env = environment()
+    if not dry and not env["cuda"]:
+        raise SystemExit("no GPU: refusing to run GPU stage on CPU")
+    archive = attach_data()
+    plan = [
+        [tuple(j.split(":")) for j in g.split(",") if j] for g in os.environ["VI_PLAN"].split(";")
+    ]
+    manifest = "data/manifest.parquet"
+    if os.environ.get("VI_PILOT") == "1":
+        pilot_manifest(REPO / manifest, REPO / "data/manifest_pilot.parquet")
+        manifest = "data/manifest_pilot.parquet"
+    runs, cfgdir = REPO / "runs_recipe", REPO / "configs/models"
+    extra_score = []
+    if dry:
+        m = pd.read_parquet(REPO / manifest)
+        m = m[m["split"] != "test"]
+        parts = []
+        for split, n_pos, n_neg in (("train", 40, 160), ("val", 20, 60)):
+            g = m[m["split"] == split]
+            parts += [
+                g[g.binary_label == 1].sample(n_pos, random_state=0),
+                g[g.binary_label == 0].sample(n_neg, random_state=0),
+            ]
+        manifest = "data/manifest_dry.parquet"
+        pd.concat(parts).to_parquet(REPO / manifest, index=False)
+        runs, cfgdir = SCRATCH / "dry_runs", SCRATCH / "dry_cfg"
+        cfgdir.mkdir(parents=True, exist_ok=True)
+        for _, c in (j for g in plan for j in g):
+            cfg = yaml.safe_load((REPO / f"configs/models/{c}.yaml").read_text())
+            cfg.update(epochs=1, imgsz=320, max_val_frames=40, num_workers=0)
+            if "input_size" in cfg:
+                cfg["input_size"] = [128, 96]
+            (cfgdir / f"{c}.yaml").write_text(yaml.safe_dump(cfg))
+        extra_score = ["--max-frames", "5"]
+    out = REPO / "reports/recipe"
+    device = "cpu" if dry else "0"  # each job sees one GPU through CUDA_VISIBLE_DEVICES
+    jobs = []
+    for group in plan:
+        jl = []
+        for model, c in group:
+            d = runs / model / f"seed{SEED}"
+            jl.append(
+                (
+                    "training/train",
+                    ["--model", model, "--config", cfgdir / f"{c}.yaml", "--data", archive,
+                     "--manifest", manifest, "--out", runs, "--seed", SEED, "--resume"],
+                    {"VI_SCRATCH": str(SCRATCH / model)},  # parallel jobs: own export dir
+                )
+            )  # fmt: skip
+            jl.append(
+                (
+                    "evaluation/sweep_alarm_thresholds",
+                    ["--phase", "score", "--model", model, "--run", d, "--data", archive,
+                     "--manifest", manifest, "--out", out / model, "--device", device,
+                     *extra_score],
+                    {},
+                )
+            )  # fmt: skip
+        jobs.append(jl)
+    # parallel jobs would otherwise download the same weights into REPO at the same moment
+    w = sorted({yaml.safe_load((cfgdir / f"{c}.yaml").read_text()).get("weights")
+                for g in plan for _, c in g} - {None} | {"yolo11n.pt"})  # fmt: skip
+    run(
+        sys.executable, "-c", f"from ultralytics import YOLO; [YOLO(w) for w in {w!r}]", check=False
+    )
+    on_gpus(jobs)
+    models = [m for g in plan for m, _ in g]
+    yolos = [m for m in models if is_yolo(m)]
+    files = []
+    for model in models:
+        d, o = runs / model / f"seed{SEED}", out / model
+        scores = o / f"sweep_{model}.json"
+        files += [d / "summary.json", d / "train" / "results.csv", d / "history.json"]
+        if not scores.exists():
+            log(f"{model}: no validation scores, skipping the sweep")
+            continue
+        args = ["--yolo", scores]
+        if not is_yolo(model):  # U-Net alone rows; the YOLO file only pairs frames
+            ref = next(
+                (
+                    out / y / f"sweep_{y}.json"
+                    for y in yolos
+                    if (out / y / f"sweep_{y}.json").exists()
+                ),
+                None,
+            )
+            if ref is None:
+                continue
+            args = ["--yolo", ref, "--unet", scores]
+        for grid in ([], ["--tracker-grid"]):
+            py(
+                "evaluation/sweep_alarm_thresholds", "--phase", "sweep", "--data", archive,
+                "--manifest", manifest, *args, "--out", o, *extra_score, *grid,
+                check=False,
+            )  # fmt: skip
+        files += [o / f for f in ("threshold_picks.csv", "tracker_picks.csv",
+                                  "threshold_sweep_meta.json")]  # fmt: skip
+    print_files(files)
+
+
 def stage_anom_diag():
     """CPU. Per-sequence validation AUROC and mean normal score for every model with saved
     validation scores (diagnoses lighting/texture shift for the anomaly models)."""

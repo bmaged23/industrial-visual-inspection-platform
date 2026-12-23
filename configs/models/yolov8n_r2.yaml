@@ -1,0 +1,22 @@
+# Recipe run 2: run 1 plus augmentation suited to thin lines on grey fabric.
+# Ultralytics defaults it replaces: mosaic 1.0, scale 0.5, flipud 0.0, hsv_h 0.015,
+# hsv_s 0.7, hsv_v 0.4, close_mosaic 10.
+model: yolov8n_r2
+weights: yolov8n.pt
+imgsz: 800
+epochs: 50
+patience: 10
+batch_size: 16
+select_metric: box_map50
+max_train_frames: 12000
+augment:
+  mosaic: 0.0        # mosaic cuts long stitch lines at tile borders
+  close_mosaic: 0
+  scale: 0.1         # +-10% zoom keeps thin lines visible
+  translate: 0.1
+  fliplr: 0.5
+  flipud: 0.5        # fabric defects have no up/down orientation
+  hsv_h: 0.0         # frames are grey: no hue/saturation jitter
+  hsv_s: 0.0
+  hsv_v: 0.3         # brightness
+degrade_fraction: 0.2  # seeded offline motion blur or Gaussian noise on 20% of train frames

@@ -1,0 +1,10 @@
+# Recipe run 1: the deployed YOLOv8n recipe at full frame resolution (800x640 frames are
+# letterboxed into 800, so nothing is downscaled). Everything else unchanged.
+model: yolov8n_r1
+weights: yolov8n.pt
+imgsz: 800
+epochs: 30
+patience: 8
+batch_size: 16
+select_metric: box_map50
+max_train_frames: 12000

@@ -54,7 +54,16 @@ from visioninspect.postprocessing.event_tracker import (
 from visioninspect.training.calibration import load, pixel_threshold
 from visioninspect.utils import say
 
-YOLO = {"yolov8n", "yolo26n", "yolo26s", "yolo26m", "yolo26l"}
+YOLO = {
+    "yolov8n",
+    "yolo26n",
+    "yolo26s",
+    "yolo26m",
+    "yolo26l",
+    "yolov8n_r1",
+    "yolov8n_r2",
+    "yolov8n_r3",
+}
 SUPPORTED = {"resnet18", "unet", "padim", "patchcore", "efficient_ad"} | YOLO
 NO_MAP = {"resnet18"} | YOLO
 

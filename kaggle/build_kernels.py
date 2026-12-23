@@ -58,7 +58,11 @@ STAGES = {
     "vi-gpu-yolo26s": ("gpu_yolo26", "VI GPU YOLO26s", True, True),
     "vi-gpu-yolo26m": ("gpu_yolo26", "VI GPU YOLO26m", True, True),
     "vi-gpu-yolo26l": ("gpu_yolo26", "VI GPU YOLO26l", True, True),
+    "vi-dry-pilot": ("recipe", "VI Dry Pilot", False, True),
+    "vi-gpu-pilot": ("recipe", "VI GPU Pilot", True, True),
 }
+# GPU 0: YOLOv8n then YOLO26n; GPU 1: YOLO26m then U-Net (balanced wall time)
+PILOT_PLAN = "yolov8n:yolov8n_p,yolo26n:yolo26n_p;yolo26m:yolo26m_p,unet:unet_p"
 ENV = {
     "vi-gpu-effad": {"VI_MODELS": "efficientad"},
     "vi-post-unet": {"VI_MODELS": "unet"},
@@ -84,6 +88,8 @@ ENV = {
     "vi-dry-yolo26": {"VI_MODELS": "yolo26n,yolo26s,yolo26m,yolo26l"},
     **{f"vi-gpu-yolo26{k}": {"VI_MODELS": f"yolo26{k}"} for k in "nsml"},
     **{f"vi-cpu-yolo26{k}": {"VI_MODELS": f"yolo26{k}"} for k in "nsml"},
+    "vi-dry-pilot": {"VI_PLAN": PILOT_PLAN, "VI_PILOT": "1", "VI_DRY": "1"},
+    "vi-gpu-pilot": {"VI_PLAN": PILOT_PLAN, "VI_PILOT": "1"},
 }
 POST = [k for k in STAGES if k.startswith("vi-post-")]
 EXTRA_SOURCES = {"vi-post-effad": ["vi-gpu-effad"]}  # vi-eval drops Anomalib .ckpt files

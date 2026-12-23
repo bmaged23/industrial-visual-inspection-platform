@@ -1,0 +1,24 @@
+# Pilot (2026-12-23): same small sample (1,333 train frames), settings and seed for YOLOv8n, YOLO26n, YOLO26m and
+# U-Net to pick the base model. Train frames come from the pilot manifest (kaggle/runner.py).
+# Seven defect-type classes: YOLO both locates and names the type (distortion and
+# color_deviation have no real training frames on the old split).
+model: yolo26n
+weights: yolo26n.pt
+imgsz: 800
+epochs: 15
+patience: 100   # no early stopping: every model gets all 15 epochs
+batch_size: 16
+select_metric: box_map50
+max_train_frames: null
+classes: [dropped_stitch, hole, missed_stitch, fiber_lint, oil_stain, distortion, color_deviation]
+augment:
+  mosaic: 0.0
+  close_mosaic: 0
+  scale: 0.1
+  translate: 0.1
+  fliplr: 0.5
+  flipud: 0.5
+  hsv_h: 0.0
+  hsv_s: 0.0
+  hsv_v: 0.3
+degrade_fraction: 0.2
