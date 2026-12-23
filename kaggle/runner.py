@@ -1338,25 +1338,30 @@ def stage_synth_samples():
     import pandas as pd
 
     from visioninspect.data.frames import FrameStore
-    from visioninspect.data.synthetic_defects import TYPES, add_defect, montage
+    from visioninspect.data.synthetic_defects import TRAIN_TYPES, add_defect, montage
 
     environment()
     archive = attach_data()
     m = pd.read_parquet(REPO / "data/manifest.parquet")
     store = FrameStore(archive)
     rng = np.random.default_rng(SEED)
-    normals = m[(m["split"] == "train") & (m["label_name"] == "normal")].sample(
-        len(TYPES) * 3, random_state=SEED
-    )
+    # Half of each sheet on the brightest normal train frames (rare defects also occur on
+    # bright fabric), half on random ones.
+    pool = m[(m["split"] == "train") & (m["label_name"] == "normal")].sample(200, random_state=SEED)
+    bright = pool.assign(b=[float(store.sample(r)[0].mean()) for _, r in pool.iterrows()])
+    bright = bright.sort_values("b", ascending=False)
+    n_each = 4
     out = REPO / "reports/synthetic"
     out.mkdir(parents=True, exist_ok=True)
-    for k, kind in enumerate(TYPES):
+    for k, kind in enumerate(TRAIN_TYPES):
         items = []
         real = m[(m["split"] == "val") & (m["label_name"] == kind)]
         for _, r in real.sample(min(2, len(real)), random_state=SEED).iterrows():
             img, mask, _ = store.sample(r)
             items.append((f"REAL val {kind}", img, mask))
-        for _, r in normals.iloc[k * 3 : k * 3 + 3].iterrows():
+        rows = list(bright.iloc[k * 2 : k * 2 + 2].iterrows())
+        rows += list(bright.iloc[100 + k * 2 : 100 + k * 2 + 2].iterrows())
+        for _, r in rows[:n_each]:
             img, _, _ = store.sample(r)
             syn, mask = add_defect(img, kind, rng)
             items.append((f"SYNTHETIC {kind}", syn, mask))

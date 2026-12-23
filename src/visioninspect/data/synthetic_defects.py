@@ -44,7 +44,7 @@ def _line_mask(h, w, x0, y0, x1, y1, width, wobble, rng):
 
 def color_deviation(img, rng):
     """One or two thin, sharp, dark near-horizontal lines across most of the width, slightly
-    slanted (as in the real validation examples, which are 3 to 6 px dark streaks)."""
+    slanted (real ones are 2 to 9 px dark streaks; labels are drawn a few px wider)."""
     h, w = img.shape
     alpha = np.zeros((h, w), np.float32)
     for _ in range(int(rng.integers(1, 3))):
@@ -52,9 +52,9 @@ def color_deviation(img, rng):
         slope = rng.uniform(-0.04, 0.04) * w
         x0 = rng.uniform(0, w * 0.3) if rng.random() < 0.5 else 0.0
         x1 = w - (rng.uniform(0, w * 0.3) if rng.random() < 0.5 else 0.0)
-        line = _line_mask(h, w, x0, y, x1, y + slope, rng.uniform(2, 6), 1.5, rng)
+        line = _line_mask(h, w, x0, y, x1, y + slope, rng.uniform(2, 9), 1.5, rng)
         line *= 0.75 + 0.25 * _low_freq(rng, (h, w), 60)
-        alpha = np.maximum(alpha, line * rng.uniform(0.3, 0.6))
+        alpha = np.maximum(alpha, line * rng.uniform(0.3, 0.75))
     return alpha, None
 
 
@@ -72,10 +72,10 @@ def dropped_stitch(img, rng):
 
 def oil_stain(img, rng):
     """A soft dark vertical streak that tapers (wide at one end), running along the fabric,
-    as in the real examples: 10 to 45 px wide, most of the frame height."""
+    as in the real examples: 20 to 60 px wide, soft edges, most of the frame height."""
     h, w = img.shape
     x = rng.uniform(30, w - 30)
-    wide, narrow = rng.uniform(15, 45), rng.uniform(3, 12)
+    wide, narrow = rng.uniform(20, 60), rng.uniform(5, 15)
     if rng.random() < 0.5:
         wide, narrow = narrow, wide
     y0 = 0 if rng.random() < 0.7 else int(rng.uniform(0, h / 3))
@@ -86,7 +86,7 @@ def oil_stain(img, rng):
         t = (y - y0) / max(1, y1 - y0 - 1)
         cx, half = x + drift * t, (narrow + (wide - narrow) * t) / 2
         m[y, max(0, int(cx - half)) : min(w, int(cx + half) + 1)] = 1
-    alpha = _soft(m, 4.0) * (0.75 + 0.25 * _low_freq(rng, (h, w), 25))
+    alpha = _soft(m, 8.0) * (0.75 + 0.25 * _low_freq(rng, (h, w), 25))
     return alpha * rng.uniform(0.15, 0.35), None
 
 
@@ -107,6 +107,13 @@ def distortion(img, rng):
     return None, (warped, d > 0.2)
 
 
+# Real color deviation labels are drawn a few px wider than the dark line itself.
+LABEL_PAD = {"color_deviation": 4}
+
+# Types used in training (Bola's review, 2026-12-23): dropped stitch has 167 real train
+# frames (repeat those instead) and the synthetic distortion did not look like the real one.
+TRAIN_TYPES = ("color_deviation", "oil_stain")
+
 GENERATORS = {
     "color_deviation": color_deviation,
     "dropped_stitch": dropped_stitch,
@@ -123,7 +130,11 @@ def add_defect(img: np.ndarray, kind: str, rng: np.random.Generator):
         return out, mask
     out = img.astype(np.float32) * (1 - alpha)
     out = np.clip(out, 0, 255).astype(np.uint8)
-    return out, np.abs(alpha) > 0.3 * np.abs(alpha).max()
+    mask = np.abs(alpha) > 0.3 * np.abs(alpha).max()
+    pad = LABEL_PAD.get(kind, 0)
+    if pad:
+        mask = cv2.dilate(mask.astype(np.uint8), np.ones((2 * pad + 1, 2 * pad + 1), np.uint8)) > 0
+    return out, mask
 
 
 def montage(items, cols: int = 4, width: int = 400) -> np.ndarray:
