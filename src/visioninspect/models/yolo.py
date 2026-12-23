@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import zlib
 from pathlib import Path
 
 import cv2
@@ -60,9 +61,30 @@ def export_yolo(
     degrade_fraction: float = 0.0,
     seed: int = 42,
     classes: list[str] | None = None,
+    synthetic: dict[str, int] | None = None,
+    repeat: dict[str, int] | None = None,
+    epoch_val_normals: int | None = None,
 ) -> Path:
     """Write images/<split>/*.png and labels/<split>/*.txt plus data.yaml. Test is excluded.
-    ``degrade_fraction`` blurs or adds noise to that share of training frames (never val)."""
+
+    Training-only options (val is never changed):
+    ``degrade_fraction`` blurs or adds noise to that share of training frames.
+    ``synthetic`` {type: n} paints n synthetic defects of that type onto distinct, seeded
+    normal training frames (extra files; the clean originals stay).
+    ``repeat`` {type: k} writes k extra copies of each real training frame of that type.
+    ``epoch_val_normals`` makes the per-epoch validation (best.pt selection) use every val
+    defect frame plus that many seeded val normals, to save time; data_full.yaml keeps the
+    whole val set for the final scoring.
+    """
+    rng_pick = np.random.default_rng(seed)
+
+    def write(split, name, img, defect, cid):
+        cv2.imwrite(str(root / "images" / split / f"{name}.png"), img)
+        rows = yolo_labels(defect, cid)
+        (root / "labels" / split / f"{name}.txt").write_text(
+            "".join(f"{c} {x:.6f} {y:.6f} {w:.6f} {h:.6f}\n" for c, x, y, w, h in rows)
+        )
+
     for split in splits:
         (root / "images" / split).mkdir(parents=True, exist_ok=True)
         (root / "labels" / split).mkdir(parents=True, exist_ok=True)
@@ -71,19 +93,58 @@ def export_yolo(
             name = row["image_path"].replace("/", "__").rsplit(".", 1)[0]
             if split == "train" and degrade_fraction:
                 img = degrade(img, name, degrade_fraction, seed)
-            cv2.imwrite(str(root / "images" / split / f"{name}.png"), img)
             name_ = row.get("label_name")
             cid = classes.index(name_) if classes and name_ in classes else 0
-            rows = yolo_labels(defect, cid)
-            (root / "labels" / split / f"{name}.txt").write_text(
-                "".join(f"{c} {x:.6f} {y:.6f} {w:.6f} {h:.6f}\n" for c, x, y, w, h in rows)
-            )
+            write(split, name, img, defect, cid)
+            if split == "train" and repeat and name_ in repeat:
+                for k in range(int(repeat[name_])):
+                    # each copy gets its own degradation draw
+                    src, _, _ = store.sample(row)
+                    rn = f"{name}__rep{k}"
+                    if degrade_fraction:
+                        src = degrade(src, rn, degrade_fraction, seed)
+                    write(split, rn, src, defect, cid)
+        if split == "train" and synthetic:
+            from visioninspect.data.synthetic_defects import add_defect
+
+            tr = manifest[(manifest["split"] == "train") & (manifest["binary_label"] == 0)]
+            need = sum(int(n) for n in synthetic.values())
+            picks = tr.iloc[rng_pick.permutation(len(tr))[: min(need, len(tr))]]
+            i = 0
+            for kind, n in synthetic.items():
+                cid = classes.index(kind) if classes and kind in classes else 0
+                for _, row in picks.iloc[i : i + int(n)].iterrows():
+                    img, _, _ = store.sample(row)
+                    base = row["image_path"].replace("/", "__").rsplit(".", 1)[0]
+                    rng = np.random.default_rng([seed, zlib.crc32(f"{base}|{kind}".encode())])
+                    syn, mask = add_defect(img, kind, rng)
+                    write(split, f"{base}__syn_{kind}", syn, mask, cid)
+                i += int(n)
     data = {
         "path": str(root.resolve()),
         "train": "images/train",
         "val": "images/val",
         "names": dict(enumerate(classes)) if classes else {0: "defect"},
     }
+    (root / "data_full.yaml").write_text(yaml.safe_dump(data))
+    if epoch_val_normals is not None and "val" in splits:
+        val = manifest[manifest["split"] == "val"]
+        normals = val[val["binary_label"] == 0]
+        keep = pd.concat(
+            [
+                val[val["binary_label"] == 1],
+                normals.sample(min(epoch_val_normals, len(normals)), random_state=seed),
+            ]
+        )
+        lst = root / "val_epoch.txt"
+        lst.write_text(
+            "".join(
+                str((root / "images" / "val" / p.replace("/", "__").rsplit(".", 1)[0]).resolve())
+                + ".png\n"
+                for p in keep["image_path"]
+            )
+        )
+        data = {**data, "val": str(lst)}
     (root / "data.yaml").write_text(yaml.safe_dump(data))
     return root / "data.yaml"
 
@@ -135,6 +196,9 @@ def train_yolo(
         degrade_fraction=cfg.get("degrade_fraction", 0.0),
         seed=cfg.get("seed", 42),
         classes=cfg.get("classes"),
+        synthetic=cfg.get("synthetic"),
+        repeat=cfg.get("repeat"),
+        epoch_val_normals=cfg.get("epoch_val_normals"),
     )
     imgsz = 64 if smoke else cfg.get("imgsz", 640)
     last = out / "train" / "weights" / "last.pt"
@@ -192,7 +256,9 @@ def score_yolo(cfg, manifest, store, out: Path, scratch: Path, imgsz: int, expor
         d["train"] = d["val"]  # ultralytics requires the key; nothing is trained here
         data_yaml.write_text(yaml.safe_dump(d))
     else:
-        data_yaml = scratch / "data.yaml"
+        # whole validation set for the reported metrics, also when training validated a subset
+        full = scratch / "data_full.yaml"
+        data_yaml = full if full.exists() else scratch / "data.yaml"
     best = out / "train" / "weights" / "best.pt"
     workers = 2
     val_metrics = YOLO(str(best)).val(

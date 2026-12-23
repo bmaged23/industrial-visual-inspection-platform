@@ -1187,6 +1187,41 @@ def stage_thr_sweep():
     print_files([out / "tracker_picks.csv", out / "tracker_sweep.csv"])
 
 
+def stage_padim_assist():
+    """CPU. Would the saved old-split PaDiM catch val events that the deployed YOLOv8n misses?
+    Saved per-frame outputs only: YOLO boxes from the threshold-sweep shards, PaDiM scores
+    from vi-cpu-padim. Validation only."""
+    environment()
+    archive = attach_data()
+    n = SWEEP_SHARDS["yolov8n"]
+    shards = []
+    for i in range(n):
+        hits = glob.glob(f"/kaggle/input/**/sweep_yolov8n_{i}of{n}.json", recursive=True)
+        if not hits:
+            raise SystemExit(f"missing YOLO scoring shard {i}/{n}")
+        shards.append(hits[0])
+    pad = glob.glob("/kaggle/input/**/padim/seed42/val_scores.parquet", recursive=True)
+    if not pad:
+        print("\n".join(glob.glob("/kaggle/input/*/*")))
+        raise SystemExit("PaDiM val_scores.parquet not found in the attached outputs")
+    log(f"YOLO shards {shards}; PaDiM scores {pad[0]}")
+    out = REPO / "reports/padim_assist"
+    py(
+        "evaluation/padim_assist",
+        "--data",
+        archive,
+        "--yolo",
+        ",".join(shards),
+        "--padim",
+        pad[0],
+        "--out",
+        out,
+    )
+    if not (out / "padim_assist.csv").exists():
+        raise SystemExit("padim_assist produced no results")
+    print_files([out / "padim_assist.csv", out / "padim_assist.json"])
+
+
 def pilot_manifest(src, dest, n_holes=400, n_normal=643, seed=SEED):
     """Pilot train sample: every non-hole defect frame, a seeded share of hole frames and of
     normal frames (cutline frames included at their natural rate). Val and test unchanged."""
