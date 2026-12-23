@@ -404,9 +404,10 @@ def stage_eval():
     files += sorted((REPO / "runs").glob("*/seed*/train/results.csv"))
     for f in files:
         if f.exists() and f.stat().st_size < 2_000_000:
-            print(f"=====BEGIN {f.relative_to(REPO)}=====")
+            name = f.relative_to(REPO) if f.is_relative_to(REPO) else f  # dry runs: scratch
+            print(f"=====BEGIN {name}=====")
             print(f.read_text())
-            print(f"=====END {f.relative_to(REPO)}=====", flush=True)
+            print(f"=====END {name}=====", flush=True)
 
 
 POST_MODELS = ("unet", "padim", "resnet18", "patchcore", "yolov8n", "efficient_ad")
@@ -430,9 +431,10 @@ def print_files(files):
     for f in files:
         f = Path(f)
         if f.exists() and f.stat().st_size < 2_000_000:
-            print(f"=====BEGIN {f.relative_to(REPO)}=====")
+            name = f.relative_to(REPO) if f.is_relative_to(REPO) else f  # dry runs: scratch
+            print(f"=====BEGIN {name}=====")
             print(f.read_text())
-            print(f"=====END {f.relative_to(REPO)}=====", flush=True)
+            print(f"=====END {name}=====", flush=True)
 
 
 def copy_runs(pattern, models=None, keep_last=False):
@@ -1234,8 +1236,12 @@ def stage_recipe():
         for split, n_pos, n_neg in (("train", 40, 160), ("val", 20, 60)):
             g = m[m["split"] == split]
             parts += [
-                g[g.binary_label == 1].sample(n_pos, random_state=0),
-                g[g.binary_label == 0].sample(n_neg, random_state=0),
+                g[g.binary_label == 1].sample(
+                    min(n_pos, (g.binary_label == 1).sum()), random_state=0
+                ),
+                g[g.binary_label == 0].sample(
+                    min(n_neg, (g.binary_label == 0).sum()), random_state=0
+                ),
             ]
         manifest = "data/manifest_dry.parquet"
         pd.concat(parts).to_parquet(REPO / manifest, index=False)
@@ -1312,6 +1318,13 @@ def stage_recipe():
         files += [o / f for f in ("threshold_picks.csv", "tracker_picks.csv",
                                   "threshold_sweep_meta.json")]  # fmt: skip
     print_files(files)
+    missing = [
+        m for m in models
+        if not (runs / m / f"seed{SEED}" / "summary.json").exists()
+        or not (out / m / f"sweep_{m}.json").exists()
+    ]  # fmt: skip
+    if missing:  # a failed job must show as a failed kernel, so a status check is enough
+        raise SystemExit(f"jobs without summary or validation scores: {missing}")
 
 
 def stage_anom_diag():
