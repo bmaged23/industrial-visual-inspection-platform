@@ -10,6 +10,7 @@ as a base64 tarball, so no GitHub token is needed on Kaggle and every run names 
 import argparse
 import base64
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -60,11 +61,17 @@ STAGES = {
     "vi-gpu-yolo26l": ("gpu_yolo26", "VI GPU YOLO26l", True, True),
     "vi-dry-pilot": ("recipe", "VI Dry Pilot", False, True),
     "vi-gpu-pilot": ("recipe", "VI GPU Pilot", True, True),
+    "vi-dry-full": ("recipe", "VI Dry Full", False, True),
+    "vi-gpu-full": ("recipe", "VI GPU Full", True, True),
     "vi-synth-samples": ("synth_samples", "VI Synth Samples", False, True),
     "vi-padim-assist": ("padim_assist", "VI PaDiM Assist", False, True),
 }
 # GPU 0: YOLOv8n then YOLO26n; GPU 1: YOLO26m then U-Net (balanced wall time)
 PILOT_PLAN = "yolov8n:yolov8n_p,yolo26n:yolo26n_p;yolo26m:yolo26m_p,unet:unet_p"
+# Full training of the pilot winner (VI_FULL_MODEL at build time): without synthetic frames
+# on one T4, with them on the other.
+_FULL = os.environ.get("VI_FULL_MODEL", "yolov8n")
+FULL_PLAN = f"{_FULL}_full:{_FULL}_full;{_FULL}_full_syn:{_FULL}_full_syn"
 ENV = {
     "vi-gpu-effad": {"VI_MODELS": "efficientad"},
     "vi-post-unet": {"VI_MODELS": "unet"},
@@ -92,6 +99,8 @@ ENV = {
     **{f"vi-cpu-yolo26{k}": {"VI_MODELS": f"yolo26{k}"} for k in "nsml"},
     "vi-dry-pilot": {"VI_PLAN": PILOT_PLAN, "VI_PILOT": "1", "VI_DRY": "1"},
     "vi-gpu-pilot": {"VI_PLAN": PILOT_PLAN, "VI_PILOT": "1"},
+    "vi-dry-full": {"VI_PLAN": FULL_PLAN, "VI_DRY": "1"},
+    "vi-gpu-full": {"VI_PLAN": FULL_PLAN},
 }
 POST = [k for k in STAGES if k.startswith("vi-post-")]
 EXTRA_SOURCES = {

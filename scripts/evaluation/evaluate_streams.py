@@ -63,7 +63,7 @@ YOLO = {
     "yolov8n_r1",
     "yolov8n_r2",
     "yolov8n_r3",
-}
+} | {f"{m}_full{s}" for m in ("yolov8n", "yolo26n", "yolo26m") for s in ("", "_syn")}
 SUPPORTED = {"resnet18", "unet", "padim", "patchcore", "efficient_ad"} | YOLO
 NO_MAP = {"resnet18"} | YOLO
 

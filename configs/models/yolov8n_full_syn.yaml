@@ -1,0 +1,26 @@
+# Full training of yolov8n on the old split (2026-12-23): pilot recipe at 40 epochs with early
+# stopping, the deployed 12,000-frame train sample, extra dropped-stitch copies,
+# plus synthetic color deviation and oil stain frames.
+model: yolov8n_full_syn
+weights: yolov8n.pt
+imgsz: 800
+epochs: 40
+patience: 10
+batch_size: 16
+select_metric: box_map50
+max_train_frames: 12000
+classes: [dropped_stitch, hole, missed_stitch, fiber_lint, oil_stain, distortion, color_deviation]
+augment:
+  mosaic: 0.0
+  close_mosaic: 0
+  scale: 0.1
+  translate: 0.1
+  fliplr: 0.5
+  flipud: 0.5
+  hsv_h: 0.0
+  hsv_s: 0.0
+  hsv_v: 0.3
+degrade_fraction: 0.2
+repeat: {dropped_stitch: 2}   # two extra copies of each real dropped-stitch train frame
+epoch_val_normals: 2000       # per-epoch val: all val defects + 2,000 normals; final scores use all of val
+synthetic: {color_deviation: 300, oil_stain: 300}  # training only; approved by Bola 2026-12-23
