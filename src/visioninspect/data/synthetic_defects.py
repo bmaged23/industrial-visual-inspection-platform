@@ -53,7 +53,16 @@ def color_deviation(img, rng):
         x0 = rng.uniform(0, w * 0.3) if rng.random() < 0.5 else 0.0
         x1 = w - (rng.uniform(0, w * 0.3) if rng.random() < 0.5 else 0.0)
         line = _line_mask(h, w, x0, y, x1, y + slope, rng.uniform(2, 9), 1.5, rng)
-        line *= 0.75 + 0.25 * _low_freq(rng, (h, w), 60)
+        # Uneven darkness along the line, and ends that fade out (not cut off) unless the
+        # line runs off the frame edge.
+        line *= 0.55 + 0.45 * _low_freq(rng, (h, w), 25)
+        xs = np.arange(w, dtype=np.float32)
+        fade = np.ones(w, np.float32)
+        if x0 > 0:
+            fade *= np.clip((xs - x0) / rng.uniform(40, 100), 0, 1)
+        if x1 < w:
+            fade *= np.clip((x1 - xs) / rng.uniform(40, 100), 0, 1)
+        line = cv2.GaussianBlur(line * fade[None, :], (0, 0), 0.8)
         alpha = np.maximum(alpha, line * rng.uniform(0.3, 0.75))
     return alpha, None
 
