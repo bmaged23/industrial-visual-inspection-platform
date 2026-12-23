@@ -1327,6 +1327,47 @@ def stage_recipe():
         raise SystemExit(f"jobs without summary or validation scores: {missing}")
 
 
+def stage_synth_samples():
+    """CPU. Review sheet for the synthetic rare defects: each type drawn on real normal
+    train frames, next to real validation examples of the same type (for comparison only;
+    no val pixel is used to make synthetic data). Printed as base64 JPEG in the log."""
+    import base64
+
+    import cv2
+    import numpy as np
+    import pandas as pd
+
+    from visioninspect.data.frames import FrameStore
+    from visioninspect.data.synthetic_defects import TYPES, add_defect, montage
+
+    environment()
+    archive = attach_data()
+    m = pd.read_parquet(REPO / "data/manifest.parquet")
+    store = FrameStore(archive)
+    rng = np.random.default_rng(SEED)
+    normals = m[(m["split"] == "train") & (m["label_name"] == "normal")].sample(
+        len(TYPES) * 3, random_state=SEED
+    )
+    out = REPO / "reports/synthetic"
+    out.mkdir(parents=True, exist_ok=True)
+    for k, kind in enumerate(TYPES):
+        items = []
+        real = m[(m["split"] == "val") & (m["label_name"] == kind)]
+        for _, r in real.sample(min(2, len(real)), random_state=SEED).iterrows():
+            img, mask, _ = store.sample(r)
+            items.append((f"REAL val {kind}", img, mask))
+        for _, r in normals.iloc[k * 3 : k * 3 + 3].iterrows():
+            img, _, _ = store.sample(r)
+            syn, mask = add_defect(img, kind, rng)
+            items.append((f"SYNTHETIC {kind}", syn, mask))
+        sheet = montage(items, cols=1, width=500)
+        f = out / f"{kind}.jpg"
+        cv2.imwrite(str(f), sheet, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        print(f"=====BEGIN64 {f.name}=====")
+        print(base64.b64encode(f.read_bytes()).decode())
+        print(f"=====END64 {f.name}=====", flush=True)
+
+
 def stage_anom_diag():
     """CPU. Per-sequence validation AUROC and mean normal score for every model with saved
     validation scores (diagnoses lighting/texture shift for the anomaly models)."""

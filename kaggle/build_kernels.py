@@ -60,6 +60,7 @@ STAGES = {
     "vi-gpu-yolo26l": ("gpu_yolo26", "VI GPU YOLO26l", True, True),
     "vi-dry-pilot": ("recipe", "VI Dry Pilot", False, True),
     "vi-gpu-pilot": ("recipe", "VI GPU Pilot", True, True),
+    "vi-synth-samples": ("synth_samples", "VI Synth Samples", False, True),
 }
 # GPU 0: YOLOv8n then YOLO26n; GPU 1: YOLO26m then U-Net (balanced wall time)
 PILOT_PLAN = "yolov8n:yolov8n_p,yolo26n:yolo26n_p;yolo26m:yolo26m_p,unet:unet_p"
